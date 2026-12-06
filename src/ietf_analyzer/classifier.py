@@ -141,16 +141,25 @@ class Classifier:
         return is_relevant, sim, method
 
     def classify_batch(
-        self, drafts: list[dict], verbose: bool = True
+        self, drafts: list[dict], verbose: bool = True, on_verdict=None,
     ) -> tuple[list[dict], list[dict]]:
         """Classify a batch of drafts.
 
         Args:
             drafts: list of dicts with at least 'name', 'title', 'abstract' keys
 
+            on_verdict: optional ``f(draft, relevant, method)``, called as soon as
+                a draft is decided, so the caller can persist the work done so far.
+
         Returns:
             (relevant, irrelevant) — two lists of draft dicts
         """
+        def decided(index: int, relevant: bool, method: str) -> None:
+            verdicts[index] = relevant
+            stats[method] += 1
+            if on_verdict:
+                on_verdict(drafts[index], relevant, method)
+
         stats = {"embedding_accept": 0, "embedding_reject": 0, "chat_yes": 0, "chat_no": 0}
         ref = self._get_reference_embedding()
 
@@ -160,14 +169,11 @@ class Classifier:
         for i, d in enumerate(drafts):
             emb = self._embed(f"{d.get('title', '')}\n{d.get('abstract', '')}")
             sim = self._cosine_similarity(emb, ref)
+            verdicts.append(None)
             if sim >= SIMILARITY_ACCEPT:
-                verdicts.append(True)
-                stats["embedding_accept"] += 1
+                decided(i, True, "embedding_accept")
             elif sim <= SIMILARITY_REJECT:
-                verdicts.append(False)
-                stats["embedding_reject"] += 1
-            else:
-                verdicts.append(None)
+                decided(i, False, "embedding_reject")
             if verbose and (i + 1) % 50 == 0:
                 console.print(f"  Embedded {i + 1}/{len(drafts)}...")
 
@@ -175,8 +181,8 @@ class Classifier:
         borderline = [i for i, v in enumerate(verdicts) if v is None]
         for n, i in enumerate(borderline):
             d = drafts[i]
-            verdicts[i] = self._chat_classify(d.get("title", ""), d.get("abstract", ""))
-            stats["chat_yes" if verdicts[i] else "chat_no"] += 1
+            yes = self._chat_classify(d.get("title", ""), d.get("abstract", ""))
+            decided(i, yes, "chat_yes" if yes else "chat_no")
             if verbose and (n + 1) % 10 == 0:
                 console.print(f"  Chat-classified {n + 1}/{len(borderline)} borderline...")
 

@@ -250,6 +250,13 @@ CREATE TABLE IF NOT EXISTS annotations (
 );
 
 -- Monitor runs
+-- Drafts the relevance pre-filter turned down, so later fetches do not ask again.
+CREATE TABLE IF NOT EXISTS classifier_rejects (
+    name TEXT PRIMARY KEY,
+    method TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS monitor_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL,
@@ -445,6 +452,23 @@ class Database:
             (query, limit),
         ).fetchall()
         return [self._row_to_draft(r) for r in rows]
+
+    def classifier_rejects(self, max_age_days: int = 180) -> set[str]:
+        """Names the relevance pre-filter turned down within the last ``max_age_days``."""
+        rows = self.conn.execute(
+            "SELECT name FROM classifier_rejects WHERE decided_at >= datetime('now', ?)",
+            (f"-{int(max_age_days)} days",),
+        ).fetchall()
+        return {r[0] for r in rows}
+
+    def remember_classifier_reject(self, name: str, method: str) -> None:
+        """Record a rejection at once, so an interrupted run keeps its work."""
+        self.conn.execute(
+            "INSERT OR REPLACE INTO classifier_rejects (name, method, decided_at) "
+            "VALUES (?, ?, datetime('now'))",
+            (name, method),
+        )
+        self.conn.commit()
 
     def drafts_without_text(self, limit: int = 100, source: str | None = None) -> list[Draft]:
         if source:

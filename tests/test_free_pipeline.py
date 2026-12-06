@@ -162,8 +162,12 @@ def test_classify_batch_embeds_everything_before_asking_the_chat_model(tmp_db):
     })
     drafts = [{"name": t, "title": t, "abstract": ""} for t in ("keep me", "clear", "drop me", "off")]
 
-    relevant, irrelevant = clf.classify_batch(drafts, verbose=False)
+    seen = []
+    relevant, irrelevant = clf.classify_batch(
+        drafts, verbose=False, on_verdict=lambda d, ok, how: seen.append((d["name"], ok, how)))
 
+    assert seen == [("clear", True, "embedding_accept"), ("off", False, "embedding_reject"),
+                    ("keep me", True, "chat_yes"), ("drop me", False, "chat_no")]
     assert [d["name"] for d in relevant] == ["keep me", "clear"]
     assert [d["name"] for d in irrelevant] == ["drop me", "off"]
     assert clf.client.calls == ["embed"] * 5 + ["chat"] * 2
@@ -229,3 +233,12 @@ def test_site_has_no_imprint_page_without_an_operator(seeded_db, tmp_path):
 
     assert not (out / "imprint.html").exists()
     assert "imprint.html" not in (out / "index.html").read_text()
+
+
+def test_classifier_rejections_are_remembered_and_expire(tmp_db):
+    tmp_db.remember_classifier_reject("draft-off-topic", "chat_no")
+    tmp_db.conn.execute(
+        "INSERT INTO classifier_rejects VALUES ('draft-old', 'chat_no', datetime('now', '-400 days'))")
+    tmp_db.conn.commit()
+
+    assert tmp_db.classifier_rejects() == {"draft-off-topic"}

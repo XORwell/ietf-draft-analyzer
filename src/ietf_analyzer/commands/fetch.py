@@ -51,11 +51,23 @@ def fetch(cfg, db, keywords: tuple[str, ...], since: str | None, download_text: 
                 from ..classifier import Classifier
                 console.print("\n[bold]Running local AI-relevance classifier (Ollama)...[/]")
                 clf = Classifier(cfg)
-                # Drafts already stored passed the filter before; only new ones need it.
+                # Drafts already stored passed the filter before, and earlier
+                # rejections are remembered; only new candidates need it.
                 known = {r[0] for r in db.conn.execute("SELECT name FROM drafts")}
+                rejected = db.classifier_rejects()
                 draft_dicts = [{"name": d.name, "title": d.title, "abstract": d.abstract}
-                               for d in drafts if d.name not in known]
-                relevant, irrelevant = clf.classify_batch(draft_dicts, verbose=True)
+                               for d in drafts if d.name not in known and d.name not in rejected]
+                by_name = {d.name: d for d in drafts}
+
+                def keep(draft: dict, relevant: bool, method: str) -> None:
+                    # Persist every verdict at once: an interrupted run resumes here.
+                    if relevant:
+                        db.upsert_draft(by_name[draft["name"]])
+                        db.conn.commit()
+                    else:
+                        db.remember_classifier_reject(draft["name"], method)
+
+                relevant, irrelevant = clf.classify_batch(draft_dicts, verbose=True, on_verdict=keep)
                 relevant_names = {d["name"] for d in relevant} | known
                 before = len(drafts)
                 drafts = [d for d in drafts if d.name in relevant_names]

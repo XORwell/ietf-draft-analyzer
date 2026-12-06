@@ -169,11 +169,13 @@
                     <span class="text-xs font-semibold text-slate-200 truncate" title="{{ comp.name }}">{{ comp.name }}</span>
                     <span class="text-xs text-slate-500" title="{{ comp.size }} ideas, {{ comp.draft_count }} drafts">{{ comp.size }}i / {{ comp.draft_count }}d</span>
                 </div>
+                {% if show_scores %}
                 <!-- Maturity bar -->
                 <div class="maturity-bar mb-2">
                     <div class="maturity-fill {% if comp.maturity >= 4 %}bg-green-500{% elif comp.maturity >= 3 %}bg-yellow-500{% else %}bg-red-500{% endif %}"
                          style="width: {{ (comp.maturity / 5 * 100)|int }}%"></div>
                 </div>
+                {% endif %}
                 <!-- Source dots -->
                 <div class="flex items-center gap-1">
                     {% for src, cnt in comp.sources.items() %}
@@ -312,7 +314,7 @@ function selectComponent(compId) {
 
     let html = `
         <div>
-                <div class="text-xs text-slate-500 mb-2">Layer: <span class="text-slate-300">${comp.layer}</span> &middot; Ideas: <span class="text-slate-300">${comp.size}</span> &middot; Maturity: <span class="text-slate-300">${comp.maturity}/5</span></div>
+                <div class="text-xs text-slate-500 mb-2">Layer: <span class="text-slate-300">${comp.layer}</span> &middot; Ideas: <span class="text-slate-300">${comp.size}</span>{% if show_scores %} &middot; Maturity: <span class="text-slate-300">${comp.maturity}/5</span>{% endif %}</div>
 
                 <div class="text-xs font-semibold text-slate-400 mb-1.5 mt-3">Source Coverage</div>
                 <div class="flex flex-wrap gap-2 mb-3">

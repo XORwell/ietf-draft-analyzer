@@ -122,6 +122,7 @@ Development mode adds the pages that expose model judgements or cost data
 | `IETF_ANALYZER_SHOW_SCORES` | Show the numeric LLM ratings on public pages | off |
 | `IETF_ANALYZER_IMPRINT_NAME`, `_ADDRESS`, `_EMAIL` | Operator details; enables the imprint and privacy pages | unset (pages hidden) |
 | `IETF_ANALYZER_IMPRINT_URL`, `IETF_ANALYZER_CONTACT_EMAIL` | Imprint link and contact address in the footer of the static site | unset |
+| `IETF_ANALYZER_IMPRINT_NAME`, `IETF_ANALYZER_IMPRINT_ADDRESS` | Operator name and postal address (lines separated by `\|`); also used by `ietf site build`: the static site then gets its own imprint and privacy page | unset |
 | `IETF_ANALYZER_LLM_PROVIDER` | Model provider for the analysis steps: `anthropic`, `openai`, `command` | `anthropic` |
 | `IETF_ANALYZER_LLM_MODEL`, `_LLM_MODEL_CHEAP` | Model names (required for `openai`) | Claude defaults |
 | `IETF_ANALYZER_LLM_BASE_URL` | Endpoint for the `openai` provider | `https://api.openai.com/v1` |

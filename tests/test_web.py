@@ -631,3 +631,7 @@ def test_overview_links_to_gaps_only_for_admin(make_client):
 
 def test_about_links_to_the_source_repository(make_client):
     assert 'href="https://github.com/XORwell/ietf-draft-analyzer"' in _text(make_client().get("/about"))
+
+
+def test_architecture_shows_maturity_only_with_scores(make_client):
+    assert "maturity-fill" not in _text(make_client().get("/architecture")).split("</style>")[-1]

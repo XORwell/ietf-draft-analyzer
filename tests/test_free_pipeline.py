@@ -191,3 +191,41 @@ def test_embed_text_shortens_input_that_exceeds_the_model_context(tmp_db):
 
     assert embedder.embed_text("x" * 50000).tolist() == [1.0, 2.0]
     assert Client.lengths == [32000, 16000, 8000]
+
+
+def test_site_gets_its_own_imprint_page_when_operator_is_given(seeded_db, tmp_path):
+    seeded_db.conn.commit()
+    out = tmp_path / "site"
+
+    site.build_site(seeded_db.db_path, out, imprint_url="https://example.org/imprint",
+                    contact_email="contact@example.org", imprint_name="Jane Example",
+                    imprint_address="Example Street 1 | 12345 Example City")
+
+    imprint = (out / "imprint.html").read_text()
+    assert "Jane Example<br>Example Street 1<br>12345 Example City" in imprint
+    assert "§ 5 DDG</h2>" in imprint and "nicht-kommerzielles" not in imprint
+    assert "mailto:contact@example.org" in imprint and "GitHub Pages" in imprint
+    index = (out / "index.html").read_text()
+    assert 'href="imprint.html"' in index and "https://example.org/imprint" not in index
+
+
+def test_imprint_without_address_declares_a_private_project(seeded_db, tmp_path):
+    seeded_db.conn.commit()
+    out = tmp_path / "site"
+
+    site.build_site(seeded_db.db_path, out, imprint_name="Jane Example",
+                    contact_email="contact@example.org")
+
+    imprint = (out / "imprint.html").read_text()
+    assert "privates, nicht-kommerzielles" in imprint and "freiwillig" in imprint
+    assert "Jane Example<br>E-Mail" in imprint
+
+
+def test_site_has_no_imprint_page_without_an_operator(seeded_db, tmp_path):
+    seeded_db.conn.commit()
+    out = tmp_path / "site"
+
+    site.build_site(seeded_db.db_path, out, contact_email="contact@example.org")
+
+    assert not (out / "imprint.html").exists()
+    assert "imprint.html" not in (out / "index.html").read_text()

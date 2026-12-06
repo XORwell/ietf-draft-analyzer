@@ -438,6 +438,9 @@ body { margin: 0; background: var(--bg); color: var(--text);
 header { display: flex; flex-wrap: wrap; gap: .5rem 2rem; align-items: baseline;
   padding: .9rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(--line); background: var(--panel); }
 .brand { font-weight: 650; color: var(--text); text-decoration: none; }
+.prose { max-width: 46rem; }
+.prose h2 { font-size: 1rem; margin: 1.4rem 0 .3rem; }
+.prose h1 { margin-top: 2.2rem; }
 nav { display: flex; flex-wrap: wrap; gap: 1.1rem; }
 nav a { color: var(--muted); text-decoration: none; padding-bottom: 2px; }
 nav a:hover { color: var(--text); }
@@ -638,8 +641,74 @@ async function drawGraph(url) {
 # ── build ────────────────────────────────────────────────────────────────────
 
 
+def _imprint_body(name: str, address: list[str], email: str) -> str:
+    """Operator and privacy page, in German because it answers to German law.
+
+    Without a postal address the page states that the site is a private,
+    non-commercial project and gives the contact details voluntarily.
+    """
+    contact = (f'<br>E-Mail: <a href="mailto:{escape(email, quote=True)}">{escape(email)}</a>'
+               if email else "")
+    who = "<br>".join(escape(line) for line in [name, *address]) + contact
+    if address:
+        kind = "<h2>Angaben gemäß § 5 DDG</h2>"
+    else:
+        kind = """<h2>Art des Angebots</h2>
+<p>Diese Website ist ein privates, nicht-kommerzielles Forschungs- und Open-Source-Projekt.
+Es werden keine Waren oder Dienstleistungen angeboten, es wird keine Werbung geschaltet und
+es besteht keine Gewinnerzielungsabsicht. Eine Impressumspflicht nach § 5 DDG für
+geschäftsmäßige digitale Dienste besteht daher nicht; die folgenden Kontaktangaben werden
+freiwillig bereitgestellt.</p>
+<h2>Verantwortlich / Kontakt</h2>"""
+    return f"""
+<section class="prose" lang="de">
+<h1>Impressum</h1>
+{kind}
+<p>{who}</p>
+<h2>Inhalt und Haftung</h2>
+<p>Die Seiten zeigen Metadaten öffentlich verfügbarer Standardisierungsdokumente und daraus
+automatisch abgeleitete Themenzuordnungen. Die Zuordnungen können falsch sein; eine Gewähr
+für Richtigkeit und Vollständigkeit wird nicht übernommen. Für Inhalte verlinkter Seiten
+sind deren Betreiber verantwortlich.</p>
+
+<h1 id="datenschutz">Datenschutzerklärung</h1>
+<h2>Verantwortlicher (Art. 4 Nr. 7 DSGVO)</h2>
+<p>{who}</p>
+<h2>Hosting</h2>
+<p>Diese Website wird über GitHub Pages bereitgestellt, einen Dienst der GitHub, Inc.,
+88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, USA. Beim Aufruf der Seiten
+verarbeitet GitHub technisch notwendige Zugriffsdaten, insbesondere die IP-Adresse des
+anfragenden Geräts, und speichert Zugriffsprotokolle zu Sicherheitszwecken. Auf diese
+Protokollierung habe ich keinen Zugriff. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO;
+das berechtigte Interesse liegt in der sicheren und kostengünstigen Bereitstellung der
+Website. Eine Übermittlung in die USA ist möglich; GitHub stützt sie auf die
+EU-Standardvertragsklauseln bzw. das EU-US Data Privacy Framework. Weitere Informationen:
+<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub
+Privacy Statement</a>.</p>
+<h2>Cookies, Tracking und externe Dienste</h2>
+<p>Diese Website setzt keine Cookies und legt nichts im Speicher Ihres Browsers ab. Es findet
+kein Tracking statt, es werden keine Analyse-Tools eingesetzt und beim Laden der Seiten
+werden keine externen Dienste eingebunden. Alle Skripte, Stile und Daten kommen von
+derselben Domain wie die Website.</p>
+<h2>Angaben zu Autorinnen und Autoren</h2>
+<p>Die Seiten nennen Namen und Organisationen von Autorinnen und Autoren der erfassten
+Dokumente. Diese Angaben stammen aus öffentlichen Quellen, vor allem dem IETF Datatracker,
+in dem die Dokumente unter diesen Namen veröffentlicht sind. Rechtsgrundlage ist
+Art. 6 Abs. 1 lit. f DSGVO; das berechtigte Interesse liegt in der Auswertung der
+öffentlichen Standardisierungsarbeit zu Forschungszwecken. Wenn ein Eintrag zu Ihrer Person
+falsch ist oder Sie ihm widersprechen möchten, genügt eine Nachricht an die oben genannte
+Adresse.</p>
+<h2>Ihre Rechte</h2>
+<p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung
+und Widerspruch (Art. 15 bis 21 DSGVO) sowie das Recht auf Beschwerde bei einer
+Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO).</p>
+</section>
+"""
+
+
 def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
-               repo_url: str = "", contact_email: str = "") -> dict:
+               repo_url: str = "", contact_email: str = "", imprint_name: str = "",
+               imprint_address: str = "") -> dict:
     """Write the static site for ``db_path`` to ``out_dir``. Returns the summary."""
     out = Path(out_dir)
     (out / "data").mkdir(parents=True, exist_ok=True)
@@ -669,7 +738,12 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
     links = ""
     if repo_url:
         links += f' <a href="{escape(repo_url, quote=True)}">Source</a>'
-    if imprint_url:
+    address = [part.strip() for part in imprint_address.split("|") if part.strip()]
+    own_imprint = bool(imprint_name.strip())
+    if own_imprint:
+        links += (' <a href="imprint.html">Impressum</a>'
+                  ' <a href="imprint.html#datenschutz">Datenschutz</a>')
+    elif imprint_url:
         links += f' <a href="{escape(imprint_url, quote=True)}">Imprint</a>'
     if contact_email:
         links += (f' Contact: <a href="mailto:{escape(contact_email, quote=True)}">'
@@ -711,6 +785,9 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
     }
     for filename, (title, body, script) in pages.items():
         (out / filename).write_text(_page(filename, title, body, meta, links, script))
+    if own_imprint:
+        body = _imprint_body(imprint_name.strip(), address, contact_email)
+        (out / "imprint.html").write_text(_page("imprint.html", "Impressum", body, meta, links))
     (out / "assets" / "style.css").write_text(STYLE)
     (out / "assets" / "graph.js").write_text(GRAPH_JS)
     (out / ".nojekyll").write_text("")

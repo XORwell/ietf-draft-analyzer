@@ -322,3 +322,79 @@ def test_timeline_and_topic_statistics():
     people = site_extra.author_index(authorship)
     assert [(p["name"], p["drafts"], p["with"]) for p in people] == [
         ("Ann", ["a", "b"], [[2, 1]]), ("Bo", ["b"], [[1, 1]])]
+
+
+# ── working groups, stats ─────────────────────────────────────────────
+
+
+def test_groups_are_resolved_once_per_group_and_survive_a_refetch(tmp_db, sample_draft):
+    import httpx
+
+    from ietf_analyzer.config import Config
+    from ietf_analyzer.fetcher import Fetcher
+
+    wimse, none, broken = "/api/v1/group/group/1/", "/api/v1/group/group/1027/", "/api/v1/group/group/9/"
+    for name, uri in (("draft-a", wimse), ("draft-b", wimse), ("draft-c", none), ("draft-d", broken)):
+        tmp_db.upsert_draft(replace(sample_draft, name=name, group=None, group_uri=uri))
+    tmp_db.conn.commit()
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path == broken:
+            return httpx.Response(500)
+        return httpx.Response(200, json={"acronym": "wimse" if request.url.path == wimse else "none"})
+
+    fetcher = Fetcher(Config(fetch_delay=0))
+    fetcher.client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    assert fetcher.resolve_groups(tmp_db) == 3
+    assert sorted(calls) == sorted([wimse, none, broken])
+    assert tmp_db.unresolved_group_uris() == [broken]  # retried on the next run
+
+    # A metadata re-fetch has no resolved group: keep it, unless the draft moved to another group.
+    tmp_db.upsert_draft(replace(sample_draft, name="draft-a", group=None, group_uri=wimse))
+    tmp_db.upsert_draft(replace(sample_draft, name="draft-b", group=None, group_uri=broken))
+    groups = dict(tmp_db.conn.execute('SELECT name, "group" FROM drafts'))
+    assert (groups["draft-a"], groups["draft-b"]) == ("wimse", None)
+
+
+def test_site_shows_individual_submissions_without_a_group(seeded_db, sample_draft, tmp_path):
+    seeded_db.upsert_draft(replace(sample_draft, name="draft-individual", group="none"))
+    seeded_db.conn.commit()
+    site.build_site(seeded_db.config.db_path, tmp_path / "site")
+    drafts = json.loads((tmp_path / "site" / "data" / "drafts.json").read_text())
+    assert {d["name"]: d["group"] for d in drafts}["draft-individual"] == ""
+
+
+def test_latest_draft_time_ignores_other_sources(tmp_db, sample_draft):
+    from ietf_analyzer import seed
+
+    tmp_db.upsert_draft(sample_draft)
+    tmp_db.upsert_draft(replace(sample_draft, name="w3c-thing", source="w3c", time="20260120"))
+    tmp_db.conn.commit()
+    assert seed.stats(tmp_db.config.db_path)["latest_draft_time"] == sample_draft.time
+
+
+def test_search_fetches_every_page_of_a_keyword():
+    import httpx
+
+    from ietf_analyzer.config import Config
+    from ietf_analyzer.fetcher import Fetcher
+
+    total = 250
+
+    def handler(request):
+        offset, limit = int(request.url.params["offset"]), int(request.url.params["limit"])
+        objects = [{"name": f"draft-{i}", "time": "2026-01-01T00:00:00Z"}
+                   for i in range(offset, min(offset + limit, total))]
+        more = offset + limit < total
+        return httpx.Response(200, json={
+            "meta": {"total_count": total, "next": "more" if more else None}, "objects": objects})
+
+    fetcher = Fetcher(Config(fetch_delay=0))
+    fetcher.client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    assert len(fetcher.search_drafts(keywords=["agent"], since="2026-01-01")) == total
+    assert len(fetcher.search_drafts(keywords=["agent"], since="2026-01-01", limit_per_keyword=120)) == 120

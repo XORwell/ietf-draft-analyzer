@@ -102,6 +102,7 @@ def update(ctx, since: str | None, full: bool, do_embed: bool, require_ollama: b
         console.print(f"  fetch:    Datatracker since {since or cfg.fetch_since}, "
                       f"pre-filter {'on' if can_classify else 'off (stores every keyword match)'}")
         console.print(f"  text:     {len(db.drafts_without_text(limit=100000, source='ietf'))} IETF drafts without text")
+        console.print(f"  groups:   {len(db.unresolved_group_uris())} working groups to look up")
         console.print(f"  authors:  {len(db.drafts_without_authors(limit=100000, source='ietf'))} "
                       "IETF drafts without author data")
         missing = len(db.drafts_without_embeddings(limit=100000))
@@ -110,13 +111,21 @@ def update(ctx, since: str | None, full: bool, do_embed: bool, require_ollama: b
         console.print(f"  meta:     {meta_file}")
         return
 
-    console.print("[bold]1/5 Fetch drafts[/]")
+    console.print("[bold]1/6 Fetch drafts[/]")
     ctx.invoke(fetch_cmd, since=since, classify=can_classify)
 
-    console.print("\n[bold]2/5 Fetch authors[/]")
+    console.print("\n[bold]2/6 Resolve working groups[/]")
+    from ..fetcher import Fetcher
+    fetcher = Fetcher(cfg)
+    try:
+        console.print(f"  {fetcher.resolve_groups(db)} drafts updated")
+    finally:
+        fetcher.close()
+
+    console.print("\n[bold]3/6 Fetch authors[/]")
     AuthorNetwork(cfg, db).fetch_all_authors(source="ietf")
 
-    console.print("\n[bold]3/5 Embed[/]")
+    console.print("\n[bold]4/6 Embed[/]")
     if do_embed and can_embed:
         from ..embeddings import Embedder
         with Embedder(cfg, db) as embedder:
@@ -124,11 +133,11 @@ def update(ctx, since: str | None, full: bool, do_embed: bool, require_ollama: b
     else:
         console.print("[dim]skipped[/]")
 
-    console.print("\n[bold]4/5 Categorize from embedding neighbours[/]")
+    console.print("\n[bold]5/6 Categorize from embedding neighbours[/]")
     from .. import knn_categories
     console.print(f"  {knn_categories.categorize_missing(db.conn)} drafts categorized")
 
-    console.print("\n[bold]5/5 Stats[/]")
+    console.print("\n[bold]6/6 Stats[/]")
     db.conn.commit()
     meta = seed_mod.write_meta(cfg.db_path, meta_file)
     console.print(f"  {meta['drafts']} drafts ({meta['drafts_with_text']} with text), "

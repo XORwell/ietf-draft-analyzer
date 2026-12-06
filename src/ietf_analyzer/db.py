@@ -352,6 +352,24 @@ class Database:
 
     # --- Drafts ---
 
+    def unresolved_group_uris(self) -> list[str]:
+        """Datatracker group URIs of stored drafts whose group acronym is not known yet."""
+        rows = self.conn.execute(
+            """SELECT DISTINCT group_uri FROM drafts
+               WHERE group_uri IS NOT NULL AND group_uri != '' AND "group" IS NULL
+               ORDER BY group_uri"""
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    def set_group(self, group_uri: str, group: str) -> int:
+        """Store the acronym for every draft of a group URI; returns the number of drafts."""
+        cur = self.conn.execute(
+            'UPDATE drafts SET "group" = ? WHERE group_uri = ? AND "group" IS NULL',
+            (group, group_uri),
+        )
+        self.conn.commit()
+        return cur.rowcount
+
     def upsert_draft(self, draft: Draft) -> None:
         self.conn.execute(
             """INSERT INTO drafts (name, rev, title, abstract, time, dt_id, pages, words,
@@ -361,7 +379,11 @@ class Database:
             ON CONFLICT(name) DO UPDATE SET
                 rev=excluded.rev, title=excluded.title, abstract=excluded.abstract,
                 time=excluded.time, dt_id=excluded.dt_id, pages=excluded.pages,
-                words=excluded.words, "group"=excluded."group", group_uri=excluded.group_uri,
+                words=excluded.words,
+                -- A metadata re-fetch carries no resolved group; keep it unless the URI changed.
+                "group"=CASE WHEN excluded."group" IS NOT NULL THEN excluded."group"
+                             WHEN excluded.group_uri IS group_uri THEN "group" END,
+                group_uri=excluded.group_uri,
                 expires=excluded.expires, ad=excluded.ad, shepherd=excluded.shepherd,
                 states=excluded.states,
                 full_text=COALESCE(excluded.full_text, full_text),

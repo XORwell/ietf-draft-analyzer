@@ -69,7 +69,8 @@ def _corpus(conn: sqlite3.Connection) -> list[dict]:
             "name": name,
             "title": title or name,
             "date": (time or "")[:10],
-            "group": group or "",
+            # Datatracker files individual submissions under the pseudo group "none".
+            "group": "" if group in (None, "none") else group,
             "pages": pages or 0,
             "categories": cats,
             "derived": derived and bool(cats),

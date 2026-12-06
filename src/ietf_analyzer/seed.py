@@ -59,7 +59,10 @@ def stats(db_path: str | Path) -> dict:
             "drafts_with_text": count("SELECT COUNT(*) FROM drafts WHERE full_text IS NOT NULL"),
             "authors": count("SELECT COUNT(*) FROM authors") if "authors" in tables else 0,
             "embeddings": count("SELECT COUNT(*) FROM embeddings") if "embeddings" in tables else 0,
-            "latest_draft_time": conn.execute("SELECT MAX(time) FROM drafts").fetchone()[0],
+            # IETF only: the other sources store dates in other formats, which do not compare.
+            "latest_draft_time": conn.execute(
+                "SELECT MAX(time) FROM drafts WHERE source = 'ietf' AND time != ''"
+            ).fetchone()[0],
         }
     finally:
         conn.close()

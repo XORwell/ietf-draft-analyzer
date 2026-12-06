@@ -34,9 +34,13 @@ class Fetcher:
         self,
         keywords: list[str] | None = None,
         since: str | None = None,
-        limit_per_keyword: int = 200,
+        limit_per_keyword: int | None = None,
     ) -> list[Draft]:
-        """Search for drafts matching keywords. Deduplicates by name."""
+        """Search for drafts matching keywords. Deduplicates by name.
+
+        Every match is fetched unless ``limit_per_keyword`` is given; a search
+        that is cut short is reported, because it silently loses drafts.
+        """
         keywords = keywords or self.config.search_keywords
         since = since or self.config.fetch_since
         seen: dict[str, Draft] = {}
@@ -72,19 +76,20 @@ class Fetcher:
         search_field: str,
         keyword: str,
         since: str,
-        max_results: int,
+        max_results: int | None,
     ) -> list[Draft]:
         results: list[Draft] = []
         offset = 0
         page_size = 100
+        total = None
 
-        while offset < max_results:
+        while max_results is None or offset < max_results:
             params = {
                 "format": "json",
                 search_field: keyword,
                 "time__gte": since,
                 "type__slug": "draft",
-                "limit": min(page_size, max_results - offset),
+                "limit": page_size if max_results is None else min(page_size, max_results - offset),
                 "offset": offset,
             }
             try:
@@ -95,6 +100,8 @@ class Fetcher:
                 break
 
             data = resp.json()
+            meta = data.get("meta", {})
+            total = meta.get("total_count", total)
             objects = data.get("objects", [])
             if not objects:
                 break
@@ -103,11 +110,14 @@ class Fetcher:
                 results.append(self._api_obj_to_draft(obj))
 
             offset += len(objects)
-            if not data.get("meta", {}).get("next"):
+            if not meta.get("next"):
                 break
 
             time_mod.sleep(self.config.fetch_delay)
 
+        if total is not None and len(results) < total:
+            console.print(f"[yellow]{search_field.split('__')[0]} '{keyword}': "
+                          f"only {len(results)} of {total} matches fetched[/]")
         return results
 
     def fetch_draft(self, name: str) -> Draft | None:
@@ -165,7 +175,7 @@ class Fetcher:
     # --- Group resolution ---
 
     def resolve_group(self, group_uri: str) -> str:
-        """Resolve a group API URI to a group acronym/name."""
+        """Resolve a group API URI to a group acronym/name ("" if the lookup fails)."""
         if not group_uri:
             return ""
         if group_uri in self._group_cache:
@@ -175,12 +185,25 @@ class Fetcher:
                 f"https://datatracker.ietf.org{group_uri}", params={"format": "json"}
             )
             resp.raise_for_status()
-            name = resp.json().get("acronym", resp.json().get("name", ""))
-            self._group_cache[group_uri] = name
-            time_mod.sleep(self.config.fetch_delay)
-            return name
-        except httpx.HTTPError:
+            data = resp.json()
+        except (httpx.HTTPError, ValueError):
             return ""
+        name = data.get("acronym") or data.get("name") or ""
+        self._group_cache[group_uri] = name
+        time_mod.sleep(self.config.fetch_delay)
+        return name
+
+    def resolve_groups(self, db) -> int:
+        """Fill in the group acronym of stored drafts; one request per distinct group.
+
+        Returns the number of drafts updated. Failed lookups are retried on the next run.
+        """
+        updated = 0
+        for uri in db.unresolved_group_uris():
+            name = self.resolve_group(uri)
+            if name:
+                updated += db.set_group(uri, name)
+        return updated
 
     # --- Helpers ---
 

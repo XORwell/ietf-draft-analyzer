@@ -437,7 +437,8 @@ AUTHOR_SCRIPT = """<script>
   document.title = a.name + ' · IETF AI/agent drafts';
   $('title').textContent = a.name;
   $('org').textContent = a.org;
-  $('dt').href = 'https://datatracker.ietf.org/person/' + a.id;
+  // The Datatracker addresses people by name; its numeric id is not a page.
+  $('dt').href = 'https://datatracker.ietf.org/person/' + encodeURIComponent(a.name);
   $('drafts-title').textContent = a.drafts.length + (a.drafts.length === 1 ? ' draft' : ' drafts') + ' in this collection';
   const mine = a.drafts.map(n => byName[n]).filter(Boolean).sort((x, y) => y.date.localeCompare(x.date));
   for (const d of mine) {

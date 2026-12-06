@@ -264,6 +264,8 @@ def test_site_has_detail_pages_and_further_views(seeded_db, tmp_path):
     for graph in ("graph-authors.json", "graph-citations.json"):
         nodes = json.loads((out / "data" / graph).read_text())["nodes"]
         assert all(not n["url"].startswith("http") for n in nodes)
+    # The Datatracker has no page under a person's numeric id, only under the name.
+    assert "ietf.org/person/' + encodeURIComponent(a.name)" in (out / "author.html").read_text()
     assert "<svg" in (out / "timeline.html").read_text()
     assert 'class="matrix"' in (out / "topics.html").read_text()
 

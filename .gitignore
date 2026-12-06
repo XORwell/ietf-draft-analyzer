@@ -1,0 +1,39 @@
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+data/config.json
+data/analytics.db
+data/ietf_drafts.db
+.claude/
+.env
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.bbl
+paper/*.blg
+paper/*.pdf
+paper/*.toc
+
+# Run logs
+data/logs/
+
+# Seed snapshot baked into the Docker image (built by the data-update workflow)
+seed/*.db
+seed/*.db.gz
+
+# Local database backups
+data/*.bak-*
+
+# Local build of the static site
+_site/
+
+# SQLite write-ahead files
+data/*.db-wal
+data/*.db-shm

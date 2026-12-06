@@ -1,0 +1,174 @@
+name: Data update
+
+# Weekly refresh of the published database, using only free steps:
+# Datatracker fetch, author data, local Ollama pre-filter and embeddings,
+# categories from embedding neighbours. No API key and no repository secret
+# is involved.
+#
+# Publishes three things: the seed (release "data-latest"), the Docker image
+# (GHCR) and the static site (GitHub Pages; set Settings > Pages > Source to
+# "GitHub Actions" once). Optional repository variable IMPRINT_URL adds an
+# imprint link to the site footer.
+#
+# The database lives in the rolling release "data-latest", not in git.
+# Bootstrap that release once with scripts/publish-seed.sh.
+#
+# Scheduled runs are skipped while the repository is private; a manual run
+# (workflow_dispatch) always works.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'  # Mondays 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Fetch everything since the configured start date, not just the delta
+        type: boolean
+        default: false
+      push_image:
+        description: Build and push the Docker image to GHCR
+        type: boolean
+        default: true
+      deploy_site:
+        description: Deploy the static site to GitHub Pages
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+env:
+  SEED_TAG: data-latest
+  SEED_FILE: drafts.db.gz
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write   # release asset, data/meta.json commit
+      packages: write   # GHCR image
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SEED_URL: https://github.com/${{ github.repository }}/releases/download/data-latest/drafts.db.gz
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Restore the published seed
+        run: |
+          if ! gh release download "$SEED_TAG" -p "$SEED_FILE" -p "$SEED_FILE.sha256" -D seed; then
+            echo "::error::Release $SEED_TAG has no seed yet. Bootstrap it with scripts/publish-seed.sh."
+            exit 1
+          fi
+          (cd seed && sha256sum -c "$SEED_FILE.sha256")
+          mkdir -p data
+          gunzip -c "seed/$SEED_FILE" > data/drafts.db
+          ietf data verify --min-drafts 1
+          echo "DRAFTS_BEFORE=$(python -c "import sqlite3; print(sqlite3.connect('data/drafts.db').execute('SELECT COUNT(*) FROM drafts').fetchone()[0])")" >> "$GITHUB_ENV"
+
+      - name: Cache Ollama models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-nomic-embed-text-llama3.2-v1
+
+      - name: Start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          # The installer starts a system service that keeps its models elsewhere;
+          # run our own instance so the models land in the cached directory.
+          sudo systemctl stop ollama || true
+          nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          curl -fsS --retry 30 --retry-connrefused --retry-all-errors --retry-delay 1 http://localhost:11434/api/tags > /dev/null
+          ollama pull nomic-embed-text
+          ollama pull llama3.2
+
+      - name: Update (free steps only)
+        run: ietf update --require-ollama ${{ inputs.full && '--full' || '' }}
+
+      - name: Export and verify the new seed
+        run: |
+          rm -f seed/drafts.db seed/"$SEED_FILE" seed/"$SEED_FILE.sha256"
+          ietf data export-seed seed/drafts.db
+          # Never publish a database that lost drafts.
+          ietf data verify seed/drafts.db --min-drafts "$DRAFTS_BEFORE"
+          gzip -9 seed/drafts.db
+          (cd seed && sha256sum "$SEED_FILE" > "$SEED_FILE.sha256")
+
+      - name: Publish the seed
+        run: gh release upload "$SEED_TAG" "seed/$SEED_FILE" "seed/$SEED_FILE.sha256" --clobber
+
+      - name: Image name
+        if: github.event_name == 'schedule' || inputs.push_image
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "STAMP=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: github.event_name == 'schedule' || inputs.push_image
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: github.event_name == 'schedule' || inputs.push_image
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push the image with the seed baked in
+        if: github.event_name == 'schedule' || inputs.push_image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: true
+          build-args: SEED_URL=${{ env.SEED_URL }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:data-${{ env.STAMP }}
+
+      - name: Build the static site
+        if: github.event_name == 'schedule' || inputs.deploy_site
+        run: >
+          ietf site build _site
+          --repo-url "${{ github.server_url }}/${{ github.repository }}"
+          --imprint-url "${{ vars.IMPRINT_URL }}"
+
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        if: github.event_name == 'schedule' || inputs.deploy_site
+        with:
+          path: _site
+
+      - name: Commit the stats file
+        # Also keeps the repository active, so GitHub does not disable the schedule.
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/meta.json
+          git diff --staged --quiet || git commit -m "chore(data): snapshot $(date -u +%Y-%m-%d)"
+          git push
+
+  site:
+    needs: update
+    if: github.event_name == 'schedule' || inputs.deploy_site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

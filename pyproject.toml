@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ietf-draft-analyzer"
+version = "0.3.0"
+description = "Track, categorize, and rate AI/agent-related IETF Internet-Drafts"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "click>=8.0",
+    "httpx>=0.27",
+    "anthropic>=0.40",
+    "ollama>=0.4",
+    "rich>=13.0",
+    "numpy>=1.26",
+    "python-dotenv>=1.0",
+    "plotly>=5.18",
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+    "scipy>=1.11",
+    "scikit-learn>=1.3",
+    "networkx>=3.2",
+    "markdown>=3.5",
+    "flask>=3.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov"]
+
+[project.scripts]
+ietf = "ietf_analyzer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# These modules adjust sys.path or defer heavy imports on purpose.
+"src/ietf_analyzer/analyzer.py" = ["E402"]
+"src/ietf_analyzer/blog_drafts.py" = ["E402"]
+"src/ietf_analyzer/cli.py" = ["E402"]
+"src/ietf_analyzer/proposal_intake.py" = ["E402"]
+"src/webui/app.py" = ["E402"]
+"src/webui/data/analysis.py" = ["E402"]
+"src/webui/data/_shared.py" = ["E402"]
+"tests/test_obsidian_export.py" = ["E402"]
+"tests/test_web_data.py" = ["E402"]

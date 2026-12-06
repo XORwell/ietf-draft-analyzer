@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: pip install -e ".[test]"
+      - name: Lint with ruff
+        run: |
+          pip install ruff
+          ruff check src/ tests/
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image (no seed baked in)
+        run: docker build -t ietf-analyzer:ci .
+      - name: Start it on an empty volume and wait for the dashboard
+        run: |
+          docker run -d --name app -p 5000:5000 ietf-analyzer:ci
+          curl -fsS --retry 20 --retry-connrefused --retry-all-errors --retry-delay 1 -o /dev/null http://localhost:5000/
+      - name: The CLI works inside the container
+        run: |
+          docker exec app ietf data verify
+          docker exec app ietf update --dry-run
+      - name: Logs
+        if: always()
+        run: docker logs app

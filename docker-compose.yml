@@ -1,0 +1,43 @@
+# docker compose up                      -> dashboard on http://localhost:5000, seed data installed
+# docker compose run --rm web ietf update -> fetch new drafts and authors (free, no API key)
+# docker compose run --rm web ietf data pull -> replace the database with the latest published seed
+#
+# With local models (relevance pre-filter + embeddings, still free):
+# docker compose --profile ollama up -d  -> also starts Ollama and pulls the two models
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        SEED_URL: ${IETF_ANALYZER_SEED_URL:-}
+    ports:
+      - "5000:5000"
+    volumes:
+      - data:/app/data
+    environment:
+      - IETF_ANALYZER_OLLAMA_URL=http://ollama:11434
+      # Only needed for the paid steps (ietf analyze, ideas, gaps). Leave unset otherwise.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  ollama-models:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    depends_on:
+      - ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text && ollama pull llama3.2"]
+    restart: "no"
+
+volumes:
+  data:
+  ollama_data:

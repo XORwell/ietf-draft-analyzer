@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% set active_page = "impressum" %}
+
+{% block title %}Impressum — IETF Draft Analyzer{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl">
+    <h1 class="text-2xl font-bold text-white mb-6">Impressum</h1>
+
+    <div class="prose prose-invert prose-sm max-w-none space-y-6 text-slate-300">
+        <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-6 space-y-4">
+            <h2 class="text-lg font-semibold text-white">Angaben gemaess &sect;5 TMG</h2>
+            {# Operator details come from IETF_ANALYZER_IMPRINT_* env vars (see webui/settings.py) #}
+            <p>
+                {{ imprint.name }}{% for line in imprint.address_lines %}<br>
+                {{ line }}{% endfor %}
+            </p>
+
+            {% if imprint.email %}
+            <h3 class="text-base font-semibold text-white">Kontakt</h3>
+            <p>
+                E-Mail: {{ imprint.email }}
+            </p>
+            {% endif %}
+
+            <h3 class="text-base font-semibold text-white">Verantwortlich fuer den Inhalt nach &sect;18 Abs. 2 MStV</h3>
+            <p>
+                {{ imprint.name }}{% for line in imprint.address_lines %}<br>
+                {{ line }}{% endfor %}
+            </p>
+        </div>
+
+        <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-6 space-y-4">
+            <h2 class="text-lg font-semibold text-white">Haftungsausschluss</h2>
+
+            <h3 class="text-base font-semibold text-white">Haftung fuer Inhalte</h3>
+            <p>
+                Die Inhalte dieser Seite wurden mit groesster Sorgfalt erstellt. Fuer die Richtigkeit, Vollstaendigkeit
+                und Aktualitaet der Inhalte kann jedoch keine Gewaehr uebernommen werden. Als Diensteanbieter bin ich
+                gemaess &sect;7 Abs.1 TMG fuer eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich.
+                Nach &sect;&sect;8 bis 10 TMG bin ich als Diensteanbieter jedoch nicht verpflichtet, uebermittelte oder
+                gespeicherte fremde Informationen zu ueberwachen oder nach Umstaenden zu forschen, die auf eine
+                rechtswidrige Taetigkeit hinweisen.
+            </p>
+
+            <h3 class="text-base font-semibold text-white">Haftung fuer Links</h3>
+            <p>
+                Diese Seite enthaelt Links zu externen Webseiten Dritter, auf deren Inhalte ich keinen Einfluss habe.
+                Deshalb kann ich fuer diese fremden Inhalte auch keine Gewaehr uebernehmen. Fuer die Inhalte der
+                verlinkten Seiten ist stets der jeweilige Anbieter oder Betreiber der Seiten verantwortlich. Die
+                verlinkten Seiten wurden zum Zeitpunkt der Verlinkung auf moegliche Rechtsverstoesse ueberprueft.
+                Rechtswidrige Inhalte waren zum Zeitpunkt der Verlinkung nicht erkennbar. Eine permanente inhaltliche
+                Kontrolle der verlinkten Seiten ist jedoch ohne konkrete Anhaltspunkte einer Rechtsverletzung nicht
+                zumutbar. Bei Bekanntwerden von Rechtsverletzungen werde ich derartige Links umgehend entfernen.
+            </p>
+
+            <h3 class="text-base font-semibold text-white">Urheberrecht</h3>
+            <p>
+                Die durch den Seitenbetreiber erstellten Inhalte und Werke auf diesen Seiten unterliegen dem deutschen
+                Urheberrecht. Die Vervielfaeltigung, Bearbeitung, Verbreitung und jede Art der Verwertung ausserhalb der
+                Grenzen des Urheberrechtes beduerfen der schriftlichen Zustimmung des jeweiligen Autors bzw. Erstellers.
+                Downloads und Kopien dieser Seite sind nur fuer den privaten, nicht kommerziellen Gebrauch gestattet.
+            </p>
+            <p>
+                Die auf dieser Seite dargestellten IETF Internet-Drafts sind oeffentliche Dokumente der IETF
+                (Internet Engineering Task Force) und unterliegen den jeweiligen IETF-Lizenzbedingungen.
+                Die hier gezeigten Analysen, Bewertungen und Zusammenfassungen sind eigenstaendige redaktionelle
+                Leistungen.
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}

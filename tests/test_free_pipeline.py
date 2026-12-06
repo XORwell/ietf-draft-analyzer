@@ -1,0 +1,191 @@
+"""Tests for the free pipeline parts: neighbour categories, static site, two-pass classifier."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+
+import numpy as np
+
+from ietf_analyzer import knn_categories, site
+from ietf_analyzer.classifier import Classifier, SIMILARITY_ACCEPT, SIMILARITY_REJECT
+
+
+def _vec(*values: float) -> np.ndarray:
+    return np.array(values, dtype=np.float32)
+
+
+def _embed_seeded(db):
+    """Two clusters: the agent drafts point one way, the ML traffic draft another."""
+    db.store_embedding("draft-alpha-agent-comm", "test", _vec(1, 0.05, 0))
+    db.store_embedding("draft-gamma-agent-id", "test", _vec(0.9, 0.3, 0))
+    db.store_embedding("draft-epsilon-discovery", "test", _vec(0.8, 0.1, 0.3))
+    db.store_embedding("draft-delta-safety", "test", _vec(0.1, 0.2, 1))
+    db.store_embedding("draft-beta-ml-traffic", "test", _vec(0, 1, 0))
+
+
+# ── neighbour categories ──────────────────────────────────────────────
+
+
+def test_unrated_draft_gets_category_of_nearest_analysed_draft(seeded_db, sample_draft):
+    _embed_seeded(seeded_db)
+    new = replace(sample_draft, name="draft-new-traffic", categories=[], full_text=None)
+    seeded_db.upsert_draft(new)
+    seeded_db.store_embedding(new.name, "test", _vec(0.02, 1, 0.01))
+
+    assert knn_categories.categorize_missing(seeded_db.conn) == 1
+
+    row = seeded_db.conn.execute(
+        "SELECT categories, categories_source FROM drafts WHERE name = ?", (new.name,)
+    ).fetchone()
+    assert json.loads(row["categories"])[0] == "ML traffic mgmt"
+    assert row["categories_source"] == "knn"
+
+
+def test_analysed_drafts_and_drafts_without_embedding_are_left_alone(seeded_db, sample_draft):
+    _embed_seeded(seeded_db)
+    seeded_db.upsert_draft(replace(sample_draft, name="draft-no-embedding", categories=[]))
+    before = seeded_db.conn.execute("SELECT name, categories FROM drafts ORDER BY name").fetchall()
+
+    assert knn_categories.categorize_missing(seeded_db.conn) == 0
+
+    after = seeded_db.conn.execute("SELECT name, categories FROM drafts ORDER BY name").fetchall()
+    assert [tuple(r) for r in after] == [tuple(r) for r in before]
+
+
+def test_derived_categories_never_serve_as_reference(seeded_db, sample_draft):
+    _embed_seeded(seeded_db)
+    for i in range(3):
+        d = replace(sample_draft, name=f"draft-new-{i}", categories=[])
+        seeded_db.upsert_draft(d)
+        seeded_db.store_embedding(d.name, "test", _vec(0, 1, 0.01 * i))
+    knn_categories.categorize_missing(seeded_db.conn)
+
+    names, _labels, _vectors = knn_categories.reference_set(seeded_db.conn)
+    assert not any(n.startswith("draft-new-") for n in names)
+
+
+def test_predict_keeps_only_categories_with_enough_votes():
+    labels = [["A", "B"], ["A"], ["A", "C"], ["D"]]
+    sims = np.array([0.95, 0.94, 0.93, 0.2], dtype=np.float32)
+    assert knn_categories.predict(sims, labels) == ["A"]
+
+
+# ── static site ───────────────────────────────────────────────────────
+
+
+def test_site_contains_public_data_but_no_ratings(seeded_db, tmp_path):
+    seeded_db.conn.commit()
+    out = tmp_path / "site"
+
+    meta = site.build_site(seeded_db.db_path, out, imprint_url="https://example.org/imprint")
+
+    assert meta["drafts"] == 5
+    for page, _label in site.PAGES:
+        assert (out / page).is_file()
+    drafts = json.loads((out / "data" / "drafts.json").read_text())
+    assert set(drafts[0]) == {"name", "title", "date", "group", "pages", "categories", "derived"}
+    everything = "".join(p.read_text() for p in out.rglob("*") if p.is_file())
+    for private in ("novelty", "maturity", "momentum", "Summary for draft"):
+        assert private not in everything
+    assert "https://example.org/imprint" in (out / "index.html").read_text()
+    # Nothing is loaded from another host.
+    assert 'src="http' not in everything and "@import" not in everything
+
+
+def test_site_skips_false_positives_and_marks_derived_topics(seeded_db, sample_draft, tmp_path):
+    seeded_db.conn.execute(
+        "UPDATE ratings SET false_positive = 1 WHERE draft_name = 'draft-beta-ml-traffic'"
+    )
+    seeded_db.upsert_draft(replace(sample_draft, name="draft-new", categories=["A2A protocols"]))
+    seeded_db.conn.commit()
+
+    site.build_site(seeded_db.db_path, tmp_path)
+
+    drafts = {d["name"]: d for d in json.loads((tmp_path / "data" / "drafts.json").read_text())}
+    assert "draft-beta-ml-traffic" not in drafts
+    assert drafts["draft-new"]["derived"] is True
+    assert drafts["draft-alpha-agent-comm"]["derived"] is False
+
+
+def test_author_graph_links_coauthors_and_drops_loners():
+    authorship = [
+        ("d1", 1, "Ann", "Acme"), ("d1", 2, "Ben", "Bolt"),
+        ("d2", 1, "Ann", "Acme"), ("d2", 2, "Ben", "Bolt"),
+        ("d3", 3, "Cyd", "Acme"), ("d4", 3, "Cyd", "Acme"),
+    ]
+    graph = site.author_graph(authorship)
+    assert sorted(n["label"] for n in graph["nodes"]) == ["Ann", "Ben"]
+    assert graph["edges"] == [[0, 1, 2]]
+    assert all(-1 <= n["x"] <= 1 and -1 <= n["y"] <= 1 for n in graph["nodes"])
+
+
+def test_org_graph_ignores_independents():
+    authorship = [
+        ("d1", 1, "Ann", "Acme"), ("d1", 2, "Ben", "Bolt"), ("d1", 4, "Dee", "Independent"),
+        ("d2", 1, "Ann", "Acme"), ("d2", 2, "Ben", "Bolt"), ("d2", 4, "Dee", "Independent"),
+    ]
+    graph = site.org_graph(authorship)
+    assert sorted(n["label"] for n in graph["nodes"]) == ["Acme", "Bolt"]
+
+
+# ── classifier ────────────────────────────────────────────────────────
+
+
+class _FakeOllama:
+    """Returns a preset similarity per title and records the order of calls."""
+
+    def __init__(self, sims: dict[str, float]):
+        self.sims = sims
+        self.calls: list[str] = []
+
+    def embed(self, model, input):
+        self.calls.append("embed")
+        sim = self.sims.get(input.split("\n")[0])
+        if sim is None:  # the reference description
+            return {"embeddings": [[1.0, 0.0]]}
+        return {"embeddings": [[sim, (1 - sim * sim) ** 0.5]]}
+
+    def chat(self, model, messages, options):
+        self.calls.append("chat")
+        return {"message": {"content": "yes" if "keep" in messages[0]["content"] else "no"}}
+
+
+def test_classify_batch_embeds_everything_before_asking_the_chat_model(tmp_db):
+    middle = (SIMILARITY_ACCEPT + SIMILARITY_REJECT) / 2
+    clf = Classifier(tmp_db.config)
+    clf.client = _FakeOllama({
+        "clear": SIMILARITY_ACCEPT + 0.05, "off": SIMILARITY_REJECT - 0.05,
+        "keep me": middle, "drop me": middle,
+    })
+    drafts = [{"name": t, "title": t, "abstract": ""} for t in ("keep me", "clear", "drop me", "off")]
+
+    relevant, irrelevant = clf.classify_batch(drafts, verbose=False)
+
+    assert [d["name"] for d in relevant] == ["keep me", "clear"]
+    assert [d["name"] for d in irrelevant] == ["drop me", "off"]
+    assert clf.client.calls == ["embed"] * 5 + ["chat"] * 2
+
+
+# ── embeddings ────────────────────────────────────────────────────────
+
+
+def test_embed_text_shortens_input_that_exceeds_the_model_context(tmp_db):
+    import ollama
+
+    from ietf_analyzer.embeddings import Embedder
+
+    class Client:
+        lengths: list[int] = []
+
+        def embed(self, model, input):
+            self.lengths.append(len(input))
+            if len(input) > 10000:
+                raise ollama.ResponseError("the input length exceeds the context length", 400)
+            return {"embeddings": [[1.0, 2.0]]}
+
+    embedder = Embedder(tmp_db.config, tmp_db)
+    embedder.client = Client()
+
+    assert embedder.embed_text("x" * 50000).tolist() == [1.0, 2.0]
+    assert Client.lengths == [32000, 16000, 8000]

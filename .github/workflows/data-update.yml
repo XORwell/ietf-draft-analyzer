@@ -7,8 +7,8 @@ name: Data update
 #
 # Publishes three things: the seed (release "data-latest"), the Docker image
 # (GHCR) and the static site (GitHub Pages; set Settings > Pages > Source to
-# "GitHub Actions" once). Optional repository variable IMPRINT_URL adds an
-# imprint link to the site footer.
+# "GitHub Actions" once). Optional repository variables IMPRINT_URL and
+# CONTACT_EMAIL add an imprint link and a contact address to the site footer.
 #
 # The database lives in the rolling release "data-latest", not in git.
 # Bootstrap that release once with scripts/publish-seed.sh.
@@ -144,6 +144,7 @@ jobs:
           ietf site build _site
           --repo-url "${{ github.server_url }}/${{ github.repository }}"
           --imprint-url "${{ vars.IMPRINT_URL }}"
+          --contact-email "${{ vars.CONTACT_EMAIL }}"
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.event_name == 'schedule' || inputs.deploy_site
@@ -157,6 +158,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/meta.json
           git diff --staged --quiet || git commit -m "chore(data): snapshot $(date -u +%Y-%m-%d)"
+          # The run takes a while; pick up commits that landed in the meantime.
+          git pull --rebase --quiet
           git push
 
   site:

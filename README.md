@@ -15,8 +15,9 @@ on each other, and which topics they cover.
 - **Serves** a web dashboard and builds a static site with graph views
 - **Updates itself** weekly through GitHub Actions, at no cost and without any API key
 
-Optional paid steps (Anthropic API) add ratings, extracted ideas and a gap
-analysis. Read [docs/methodology.md](docs/methodology.md) before relying on
+Optional analysis steps with a language model of your choice (Claude, any
+OpenAI-compatible provider, a local model or a command-line tool) add
+ratings, extracted ideas and a gap analysis. Read [docs/methodology.md](docs/methodology.md) before relying on
 any of those: the topic labels are reasonably reproducible, the numeric
 quality ratings are not.
 
@@ -94,7 +95,7 @@ ietf update
 # Launch the web dashboard
 ./scripts/run-webui.sh
 
-# Optional paid steps (need ANTHROPIC_API_KEY; always try --dry-run first)
+# Optional analysis steps (need a model provider, see Configuration; always try --dry-run first)
 ietf analyze --all --cheap --dry-run
 ietf ideas --all --cheap --batch 5 --dry-run
 ietf gaps --dry-run
@@ -120,8 +121,42 @@ Development mode adds the pages that expose model judgements or cost data
 | `IETF_ANALYZER_SEED_URL` | Published seed that `ietf data pull` installs | unset |
 | `IETF_ANALYZER_SHOW_SCORES` | Show the numeric LLM ratings on public pages | off |
 | `IETF_ANALYZER_IMPRINT_NAME`, `_ADDRESS`, `_EMAIL` | Operator details; enables the imprint and privacy pages | unset (pages hidden) |
-| `IETF_ANALYZER_IMPRINT_URL` | Imprint link in the footer of the static site | unset |
-| `ANTHROPIC_API_KEY` | Enables the paid analysis steps | unset |
+| `IETF_ANALYZER_IMPRINT_URL`, `IETF_ANALYZER_CONTACT_EMAIL` | Imprint link and contact address in the footer of the static site | unset |
+| `IETF_ANALYZER_LLM_PROVIDER` | Model provider for the analysis steps: `anthropic`, `openai`, `command` | `anthropic` |
+| `IETF_ANALYZER_LLM_MODEL`, `_LLM_MODEL_CHEAP` | Model names (required for `openai`) | Claude defaults |
+| `IETF_ANALYZER_LLM_BASE_URL` | Endpoint for the `openai` provider | `https://api.openai.com/v1` |
+| `IETF_ANALYZER_LLM_COMMAND` | Command for the `command` provider | unset |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Key for the chosen provider | unset |
+
+### Choosing the model for the analysis steps
+
+`ietf analyze`, `ietf ideas` and `ietf gaps` are not tied to one vendor:
+
+```bash
+# Anthropic (default)
+export ANTHROPIC_API_KEY=...
+
+# OpenAI, or any service with an OpenAI-compatible API (OpenRouter, Mistral, Groq, ...)
+export IETF_ANALYZER_LLM_PROVIDER=openai
+export IETF_ANALYZER_LLM_MODEL=<model name>
+export OPENAI_API_KEY=...
+export IETF_ANALYZER_LLM_BASE_URL=https://api.openai.com/v1   # change for other services
+
+# A local model through Ollama's OpenAI-compatible endpoint: no key, no cost
+export IETF_ANALYZER_LLM_PROVIDER=openai
+export IETF_ANALYZER_LLM_BASE_URL=http://localhost:11434/v1
+export IETF_ANALYZER_LLM_MODEL=llama3.2
+
+# Any command-line tool that reads the prompt on stdin and prints the answer,
+# for example a coding-agent CLI (Codex, Claude Code) in non-interactive mode
+export IETF_ANALYZER_LLM_PROVIDER=command
+export IETF_ANALYZER_LLM_COMMAND="<your cli> <its flag for reading stdin>"
+```
+
+Reasoning models spend output tokens on thinking; if answers come back empty
+or cut off, raise `llm_token_scale` (`ietf config --set llm_token_scale 4`).
+The cost estimates printed by `--dry-run` assume Claude prices. Results are
+cached per prompt, and the model name is stored with every result.
 
 ## CLI Commands
 
@@ -135,7 +170,7 @@ Development mode adds the pages that expose model judgements or cost data
 | `ietf data export-seed FILE` | Write a publishable copy of the database |
 | `ietf data pull` / `ietf data verify` | Install the published seed / check a database |
 | `ietf site build DIR` | Build the static public site |
-| `ietf analyze --all [--cheap] [--dry-run]` | Paid: topics, summary and ratings from Claude |
+| `ietf analyze --all [--cheap] [--dry-run]` | Topics, summary and ratings from the configured language model |
 | `ietf embed [--dry-run]` | Generate semantic embeddings via Ollama |
 | `ietf ideas --all [--cheap] [--batch N] [--dry-run]` | Extract technical ideas |
 | `ietf ideas convergence [--threshold 0.75]` | Cross-org convergence analysis |
@@ -197,7 +232,7 @@ analysis.
 - **Ollama** (`nomic-embed-text`, `llama3.2`) for local embeddings and the relevance filter
 - **Flask** and Plotly for the dashboard; plain HTML, CSS and canvas for the static site
 - **NumPy, SciPy, scikit-learn, networkx** for similarity, clustering and graph layout
-- **Anthropic Claude** for the optional paid analysis steps
+- **A language model of your choice** for the optional analysis steps: Anthropic Claude, any OpenAI-compatible API, a local model, or a CLI
 
 ## Project Structure
 
@@ -211,7 +246,8 @@ src/ietf_analyzer/
     knn_categories.py  # topics from embedding neighbours
     seed.py            # export, verify and pull database snapshots
     site.py            # static site with graph views
-    analyzer.py        # optional paid analysis (ratings, ideas, gaps)
+    analyzer.py        # optional analysis (ratings, ideas, gaps)
+    llm.py             # model providers: anthropic, openai-compatible, command
     db.py              # SQLite schema and queries
 src/webui/             # Flask dashboard
 docker/                # container entrypoint

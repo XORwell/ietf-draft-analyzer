@@ -43,11 +43,13 @@
         <div class="text-3xl font-bold text-amber-400">{{ stats.idea_count }}</div>
         <div class="text-xs text-slate-400 mt-1 uppercase tracking-wider group-hover:text-amber-400/70 transition">Ideas &rarr;</div>
     </a>
+    {% if is_admin %}
     <a href="/gaps" class="stat-card rounded-xl border border-slate-800 p-5 relative overflow-hidden hover:border-red-500/40 transition group">
         <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-red-500 to-red-400"></div>
         <div class="text-3xl font-bold text-red-400">{{ stats.gap_count }}</div>
         <div class="text-xs text-slate-400 mt-1 uppercase tracking-wider group-hover:text-red-400/70 transition">Gaps Found &rarr;</div>
     </a>
+    {% endif %}
 </div>
 
 <!-- Charts row 1: Score distribution + Category donut -->

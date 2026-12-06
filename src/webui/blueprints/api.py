@@ -108,6 +108,8 @@ def api_citations():
 def api_search():
     q = request.args.get("q", "").strip()
     results = global_search(db(), q) if q else {"drafts": [], "ideas": [], "authors": [], "gaps": []}
+    if not g.get("is_admin"):
+        results["gaps"] = []  # the gap analysis is a dev-only view
     if request.args.get("format") == "csv":
         return _results_to_csv(results)
     return jsonify(results)
@@ -166,6 +168,8 @@ def api_categories():
 @api_bp.route("/api/drafts/<string:name>")
 def api_draft_detail(name: str):
     detail = get_draft_detail(db(), name, include_scores=show_scores())
+    if detail and not g.get("is_admin"):
+        detail.pop("annotation", None)  # operator notes are not public
     if not detail:
         return jsonify({"error": "Draft not found"}), 404
     return jsonify(detail)

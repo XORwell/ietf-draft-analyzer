@@ -587,3 +587,47 @@ def test_api_search_csv_mixed_result_types(make_client):
     assert lines[0].startswith("_category,")
     assert any(line.startswith("drafts,") for line in lines)
     assert any(line.startswith("ideas,") for line in lines)
+
+
+# ── Operator notes and the gap analysis stay out of public responses ──
+
+
+@pytest.fixture
+def notes_and_gaps(seeded_db):
+    seeded_db.upsert_annotation(ALPHA, note="NOTE-PRIVATE-OMEGA", tags=["internal"])
+    seeded_db.conn.execute(
+        "INSERT INTO gaps (topic, description, category, evidence, severity, analyzed_at) "
+        "VALUES ('Handshake gap GAPMARKER', 'agent handshake is missing', 'A2A protocols', '', 'high', '2025-06-20')"
+    )
+    seeded_db.conn.commit()
+
+
+def test_public_draft_api_has_no_annotation(make_client, notes_and_gaps):
+    public = make_client().get(f"/api/drafts/{ALPHA}")
+    assert public.status_code == 200
+    assert "annotation" not in public.get_json()
+    assert "NOTE-PRIVATE-OMEGA" not in _text(public)
+    assert "NOTE-PRIVATE-OMEGA" not in _text(make_client().get(f"/drafts/{ALPHA}"))
+
+    admin = make_client(dev=True).get(f"/api/drafts/{ALPHA}")
+    assert admin.get_json()["annotation"]["note"] == "NOTE-PRIVATE-OMEGA"
+
+
+def test_public_search_returns_no_gaps(make_client, notes_and_gaps):
+    public = make_client()
+    assert public.get("/api/search?q=handshake").get_json()["gaps"] == []
+    assert "GAPMARKER" not in _text(public.get("/search?q=handshake"))
+
+    admin = make_client(dev=True)
+    assert [g["topic"] for g in admin.get("/api/search?q=handshake").get_json()["gaps"]] == [
+        "Handshake gap GAPMARKER"
+    ]
+
+
+def test_overview_links_to_gaps_only_for_admin(make_client):
+    assert 'href="/gaps"' not in _text(make_client().get("/"))
+    assert 'href="/gaps"' in _text(make_client(dev=True).get("/"))
+
+
+def test_about_links_to_the_source_repository(make_client):
+    assert 'href="https://github.com/XORwell/ietf-draft-analyzer"' in _text(make_client().get("/about"))

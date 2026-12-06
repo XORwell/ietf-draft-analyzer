@@ -855,16 +855,18 @@ def _auto_heal(cfg, db, cost_limit: float, yes: bool, dry_run: bool, source_filt
                     console.print(f"  [{src_name}] [red]Error: {e}[/]")
 
         elif action == "analyze" and count > 0:
-            console.print(f"\n[bold cyan]>>> Analyzing {count} drafts (Haiku)...[/]")
+            console.print(f"\n[bold cyan]>>> Analyzing {count} drafts (cheap model)...[/]")
             from ..analyzer import Analyzer
             analyzer = Analyzer(cfg, db)
-            orig_model = cfg.claude_model
+            # Bulk rating runs on the cheap model of whichever provider is configured.
+            orig_models = (cfg.claude_model, cfg.llm_model)
             cfg.claude_model = cfg.claude_model_cheap
+            cfg.llm_model = cfg.llm_model_cheap or cfg.llm_model
             try:
                 done = analyzer.rate_all_unrated(limit=count)
                 console.print(f"  Analyzed [bold green]{done}[/] drafts")
             finally:
-                cfg.claude_model = orig_model
+                cfg.claude_model, cfg.llm_model = orig_models
 
         elif action == "authors" and count > 0:
             console.print(f"\n[bold cyan]>>> Fetching authors for {count} drafts...[/]")

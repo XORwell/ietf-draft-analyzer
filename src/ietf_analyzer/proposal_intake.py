@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 load_dotenv()
 
-import anthropic
+from .llm import LLMError, make_client
 import httpx
 from rich.console import Console
 
@@ -102,12 +102,9 @@ class ProposalIntake:
         self.config = config
         self.db = db
         try:
-            self.client = anthropic.Anthropic()
-        except Exception:
-            console.print(
-                "[red bold]No Anthropic API key found.[/]\n"
-                "Set ANTHROPIC_API_KEY environment variable or add to .env"
-            )
+            self.llm = make_client(config)
+        except LLMError as e:
+            console.print(f"[red bold]{e}[/]")
             raise SystemExit(1)
 
     @staticmethod
@@ -196,17 +193,11 @@ class ProposalIntake:
         Returns (response_text, usage_info) where usage_info has
         keys: model, input_tokens, output_tokens, cost_usd.
         """
-        model = self.config.claude_model_cheap if cheap else self.config.claude_model
-        console.print(f"  Calling Claude ({model})...")
-        resp = self.client.messages.create(
-            model=model,
-            max_tokens=16000,
-            system=INTAKE_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": prompt}],
+        model = self.config.model_for(cheap)
+        console.print(f"  Calling the language model ({model})...")
+        text, in_tok, out_tok = self.llm.complete(
+            prompt, max_tokens=16000, cheap=cheap, system=INTAKE_SYSTEM_PROMPT,
         )
-        text = resp.content[0].text.strip()
-        in_tok = resp.usage.input_tokens
-        out_tok = resp.usage.output_tokens
         # Haiku: ~$0.80/M in, $4/M out; Sonnet: ~$3/M in, $15/M out
         if "haiku" in model:
             cost = (in_tok * 0.8 + out_tok * 4) / 1_000_000

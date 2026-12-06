@@ -205,6 +205,8 @@ def datenschutz():
 def search():
     q = request.args.get("q", "").strip()
     results = global_search(db(), q) if q else {"drafts": [], "ideas": [], "authors": [], "gaps": []}
+    if not g.get("is_admin"):
+        results["gaps"] = []  # the gap analysis is a dev-only view
     total = sum(len(v) for v in results.values())
     return render_template("search_results.html", query=q, results=results, total=total)
 

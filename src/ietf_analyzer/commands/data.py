@@ -243,8 +243,10 @@ def site():
 @click.option("--imprint-url", default="", envvar="IETF_ANALYZER_IMPRINT_URL",
               help="Link shown in the footer as 'Imprint'. Env: IETF_ANALYZER_IMPRINT_URL")
 @click.option("--repo-url", default="", help="Link shown in the footer as 'Source'")
+@click.option("--contact-email", default="", envvar="IETF_ANALYZER_CONTACT_EMAIL",
+              help="Contact address shown in the footer. Env: IETF_ANALYZER_CONTACT_EMAIL")
 @pass_cfg_db
-def site_build(cfg, db, output: str, imprint_url: str, repo_url: str):
+def site_build(cfg, db, output: str, imprint_url: str, repo_url: str, contact_email: str):
     """Write the static site to OUTPUT: overview, draft list and graph views.
 
     Shows public Datatracker data and the assigned topics only; no ratings,
@@ -253,7 +255,8 @@ def site_build(cfg, db, output: str, imprint_url: str, repo_url: str):
     from .. import site as site_mod
 
     db.conn.commit()
-    meta = site_mod.build_site(cfg.db_path, output, imprint_url=imprint_url, repo_url=repo_url)
+    meta = site_mod.build_site(cfg.db_path, output, imprint_url=imprint_url, repo_url=repo_url,
+                               contact_email=contact_email)
     console.print(f"Site written to [bold]{output}[/] ({meta['drafts']} drafts)")
     for name, (n_nodes, n_edges) in meta["graph_sizes"].items():
         console.print(f"  {name}: {n_nodes} nodes, {n_edges} links")

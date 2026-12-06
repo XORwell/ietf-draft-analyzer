@@ -27,6 +27,7 @@ data/logs/
 # Seed snapshot baked into the Docker image (built by the data-update workflow)
 seed/*.db
 seed/*.db.gz
+seed/*.sha256
 
 # Local database backups
 data/*.bak-*

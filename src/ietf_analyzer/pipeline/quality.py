@@ -232,7 +232,7 @@ class QualityGates:
 
             self.db.cache_response(
                 cache_key, phash,
-                self.config.claude_model_cheap,
+                self.config.model_for(cheap=True),
                 prompt, text, in_tok, out_tok,
             )
 

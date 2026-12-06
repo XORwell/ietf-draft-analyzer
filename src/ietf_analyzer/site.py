@@ -639,7 +639,7 @@ async function drawGraph(url) {
 
 
 def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
-               repo_url: str = "") -> dict:
+               repo_url: str = "", contact_email: str = "") -> dict:
     """Write the static site for ``db_path`` to ``out_dir``. Returns the summary."""
     out = Path(out_dir)
     (out / "data").mkdir(parents=True, exist_ok=True)
@@ -671,6 +671,9 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
         links += f' <a href="{escape(repo_url, quote=True)}">Source</a>'
     if imprint_url:
         links += f' <a href="{escape(imprint_url, quote=True)}">Imprint</a>'
+    if contact_email:
+        links += (f' Contact: <a href="mailto:{escape(contact_email, quote=True)}">'
+                  f"{escape(contact_email)}</a>")
 
     pages = {
         "index.html": ("Overview", _index_body(meta), ""),

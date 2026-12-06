@@ -29,6 +29,11 @@ _ENV_OVERRIDES = {
     "IETF_ANALYZER_DB_PATH": "db_path",
     "IETF_ANALYZER_CLAUDE_MODEL": "claude_model",
     "IETF_ANALYZER_OLLAMA_URL": "ollama_url",
+    "IETF_ANALYZER_LLM_PROVIDER": "llm_provider",
+    "IETF_ANALYZER_LLM_MODEL": "llm_model",
+    "IETF_ANALYZER_LLM_MODEL_CHEAP": "llm_model_cheap",
+    "IETF_ANALYZER_LLM_BASE_URL": "llm_base_url",
+    "IETF_ANALYZER_LLM_COMMAND": "llm_command",
 }
 
 
@@ -41,6 +46,18 @@ class Config:
     ollama_classify_model: str = "llama3.2"
     claude_model: str = "claude-sonnet-5-5"
     claude_model_cheap: str = "claude-haiku-4-5-20251001"
+    # Provider for the optional analysis steps: "anthropic", "openai" (any
+    # OpenAI-compatible endpoint) or "command" (a CLI reading the prompt on stdin).
+    # See llm.py.
+    llm_provider: str = "anthropic"
+    llm_model: str = ""        # overrides claude_model; required for "openai"
+    llm_model_cheap: str = ""  # overrides claude_model_cheap; defaults to llm_model
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key_env: str = "OPENAI_API_KEY"
+    llm_command: str = ""
+    llm_command_timeout: int = 600
+    # Multiplies every output-token limit; raise it for reasoning models.
+    llm_token_scale: float = 1.0
     search_keywords: list[str] = field(default_factory=lambda: list(DEFAULT_KEYWORDS))
     # Only fetch drafts newer than this (ISO date string)
     fetch_since: str = "2024-01-01"
@@ -57,6 +74,16 @@ class Config:
     w3c_groups: list[str] = field(default_factory=lambda: [
         "webmachinelearning", "wot", "credentials", "did", "vc"
     ])
+
+    def model_for(self, cheap: bool = False) -> str:
+        """Name of the model used for a call, as recorded with its results."""
+        if self.llm_provider == "command":
+            return "command:" + (self.llm_command.split() or ["?"])[0]
+        if self.llm_provider == "anthropic":
+            if cheap:
+                return self.llm_model_cheap or self.claude_model_cheap
+            return self.llm_model or self.claude_model
+        return (self.llm_model_cheap or self.llm_model) if cheap else self.llm_model
 
     def save(self) -> None:
         Path(self.data_dir).mkdir(parents=True, exist_ok=True)

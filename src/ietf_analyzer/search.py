@@ -330,7 +330,7 @@ class HybridSearch:
             # Cache permanently
             self.db.cache_response(
                 "_ask_", phash,
-                self.config.claude_model_cheap if cheap else self.config.claude_model,
+                self.config.model_for(cheap),
                 prompt, text, in_tok, out_tok,
             )
 

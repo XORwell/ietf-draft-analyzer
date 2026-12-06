@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 load_dotenv()
 
-import anthropic
+from .llm import LLMError, make_client
 from rich.console import Console
 
 from .config import Config
@@ -113,12 +113,9 @@ class BlogDraftGenerator:
         self.config = config
         self.db = db
         try:
-            self.client = anthropic.Anthropic()
-        except Exception:
-            console.print(
-                "[red bold]No Anthropic API key found.[/]\n"
-                "Set ANTHROPIC_API_KEY environment variable or add to .env"
-            )
+            self.llm = make_client(config)
+        except LLMError as e:
+            console.print(f"[red bold]{e}[/]")
             raise SystemExit(1)
 
     def _gather_overview(self) -> str:
@@ -247,18 +244,12 @@ class BlogDraftGenerator:
         console.print(f"  Style: {style}")
 
         prompt = self.build_prompt(topic, style, instructions)
-        model = self.config.claude_model_cheap if cheap else self.config.claude_model
-        console.print(f"  Calling Claude ({model})...")
+        model = self.config.model_for(cheap)
+        console.print(f"  Calling the language model ({model})...")
 
-        resp = self.client.messages.create(
-            model=model,
-            max_tokens=16000,
-            system=BLOG_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": prompt}],
+        content, in_tok, out_tok = self.llm.complete(
+            prompt, max_tokens=16000, cheap=cheap, system=BLOG_SYSTEM_PROMPT,
         )
-        content = resp.content[0].text.strip()
-        in_tok = resp.usage.input_tokens
-        out_tok = resp.usage.output_tokens
 
         if "haiku" in model:
             cost = (in_tok * 0.8 + out_tok * 4) / 1_000_000

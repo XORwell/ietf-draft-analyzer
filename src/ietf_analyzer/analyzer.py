@@ -12,12 +12,12 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 load_dotenv()  # Also check cwd
 
-import anthropic
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
 
 from .config import Config
 from .db import Database
+from .llm import LLMError, make_client
 from .models import Draft, Rating
 
 console = Console()
@@ -224,13 +224,9 @@ class Analyzer:
         self.config = config or Config.load()
         self.db = db or Database(self.config)
         try:
-            self.client = anthropic.Anthropic()
-        except Exception:
-            console.print(
-                "[red bold]No Anthropic API key found.[/]\n"
-                "Set ANTHROPIC_API_KEY environment variable or run:\n"
-                "  export ANTHROPIC_API_KEY=sk-ant-..."
-            )
+            self.llm = make_client(self.config)
+        except LLMError as e:
+            console.print(f"[red bold]{e}[/]")
             raise SystemExit(1)
 
     @staticmethod
@@ -261,20 +257,14 @@ class Analyzer:
         )
 
     def _call_claude(self, prompt: str, max_tokens: int = 512, cheap: bool = False) -> tuple[str, int, int]:
-        """Call Claude and return (text, input_tokens, output_tokens).
+        """Call the configured language model and return (text, input_tokens, output_tokens).
+
+        The name is historical; the provider is chosen with ``llm_provider``.
 
         Args:
-            cheap: If True, use claude_model_cheap (Haiku) for lower cost.
+            cheap: If True, use the cheap model for lower cost.
         """
-        model = self.config.claude_model_cheap if cheap else self.config.claude_model
-        resp = self.client.messages.create(
-            model=model,
-            max_tokens=max_tokens,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        # Newer models may emit a thinking block before the text block
-        text = "".join(b.text for b in resp.content if b.type == "text").strip()
-        return text, resp.usage.input_tokens, resp.usage.output_tokens
+        return self.llm.complete(prompt, max_tokens=max_tokens, cheap=cheap)
 
     def _extract_json(self, text: str) -> str:
         """Strip markdown fences if present."""
@@ -322,10 +312,10 @@ class Analyzer:
 
             # Cache the raw response
             self.db.cache_response(
-                draft_name, phash, self.config.claude_model,
+                draft_name, phash, self.config.model_for(),
                 prompt, text, in_tok, out_tok,
             )
-        except (json.JSONDecodeError, anthropic.APIError, IndexError, KeyError) as e:
+        except (json.JSONDecodeError, LLMError, IndexError, KeyError) as e:
             console.print(f"[red]Failed {draft_name}: {e}[/]")
             return None
 
@@ -368,7 +358,7 @@ class Analyzer:
                     # Cache each result individually
                     self.db.cache_response(
                         draft_name, _prompt_hash(f"batch-{phash}-{draft_name}"),
-                        self.config.claude_model, f"batch[{i}]", json.dumps(data),
+                        self.config.model_for(), f"batch[{i}]", json.dumps(data),
                         in_tok // len(results), out_tok // len(results),
                     )
                     rating = self._parse_rating(draft_name, data)
@@ -378,7 +368,7 @@ class Analyzer:
                         draft.categories = rating.categories
                         self.db.upsert_draft(draft)
                     count += 1
-            except (json.JSONDecodeError, anthropic.APIError) as e:
+            except (json.JSONDecodeError, LLMError) as e:
                 console.print(f"[red]Batch {i//batch_size+1} failed: {e}[/]")
                 # Fallback: rate individually
                 for d in batch:
@@ -474,12 +464,12 @@ class Analyzer:
                 ideas = [ideas]
 
             self.db.cache_response(
-                draft_name, phash, self.config.claude_model,
+                draft_name, phash, self.config.model_for(),
                 prompt, text, in_tok, out_tok,
             )
             self.db.insert_ideas(draft_name, ideas)
             return ideas
-        except (json.JSONDecodeError, anthropic.APIError) as e:
+        except (json.JSONDecodeError, LLMError) as e:
             console.print(f"[red]Failed ideas for {draft_name}: {e}[/]")
             return None
 
@@ -527,7 +517,7 @@ class Analyzer:
                     ideas = [ideas] if ideas else []
                 self.db.cache_response(
                     d.name, _prompt_hash(f"batch-ideas-{phash}-{d.name}"),
-                    self.config.claude_model_cheap if cheap else self.config.claude_model,
+                    self.config.model_for(cheap),
                     f"batch-ideas[{d.name}]", json.dumps(ideas),
                     in_tok // len(drafts), out_tok // len(drafts),
                 )
@@ -535,7 +525,7 @@ class Analyzer:
                 if ideas:
                     count += 1
             return count
-        except (json.JSONDecodeError, anthropic.APIError) as e:
+        except (json.JSONDecodeError, LLMError) as e:
             console.print(f"[red]Batch ideas failed: {e}[/]")
             return 0
 
@@ -691,12 +681,12 @@ class Analyzer:
                 gaps = [gaps]
 
             self.db.cache_response(
-                "_landscape_", phash, self.config.claude_model,
+                "_landscape_", phash, self.config.model_for(),
                 prompt, text, in_tok, out_tok,
             )
             self.db.insert_gaps(gaps)
             return gaps
-        except (json.JSONDecodeError, anthropic.APIError) as e:
+        except (json.JSONDecodeError, LLMError) as e:
             console.print(f"[red]Gap analysis failed: {e}[/]")
             return []
 
@@ -736,12 +726,12 @@ class Analyzer:
 
             # Cache the result
             self.db.cache_response(
-                cache_key, phash, self.config.claude_model,
+                cache_key, phash, self.config.model_for(),
                 prompt, text, in_tok, out_tok,
             )
 
             return {"text": text, "drafts": valid_names}
-        except anthropic.APIError as e:
+        except LLMError as e:
             return {"error": f"API error: {e}", "drafts": valid_names}
 
     def dedup_ideas(self, threshold: float = 0.85, dry_run: bool = True,
@@ -926,7 +916,7 @@ class Analyzer:
                     # Cache the raw response
                     self.db.cache_response(
                         "_novelty_score_", phash,
-                        self.config.claude_model_cheap if cheap else self.config.claude_model,
+                        self.config.model_for(cheap),
                         prompt, text, in_tok, out_tok,
                     )
 
@@ -944,7 +934,7 @@ class Analyzer:
                     scored_count += len(batch_scores)
                     all_scores.extend(batch_scores.values())
 
-                except (json.JSONDecodeError, anthropic.APIError) as e:
+                except (json.JSONDecodeError, LLMError) as e:
                     console.print(f"[red]Batch {i // batch_size + 1} failed: {e}[/]")
 
                 progress.advance(task, advance=len(batch))

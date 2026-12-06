@@ -82,7 +82,7 @@ class FamilyCoordinator:
         run_id = self.db.log_generation_run({
             "family_name": family_name,
             "gap_ids": [d["role"] for d in FAMILY_DRAFTS],
-            "model_used": self.config.claude_model_cheap if cheap else self.config.claude_model,
+            "model_used": self.config.model_for(cheap),
             "status": "running",
         })
 

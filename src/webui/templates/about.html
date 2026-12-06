@@ -18,13 +18,18 @@
             <span class="text-slate-200">ETSI</span>,
             <span class="text-slate-200">NIST</span>, and
             <span class="text-slate-200">W3C</span>.
-            It uses Claude for analysis and rating, Ollama for embeddings, and SQLite for storage.
+            It uses a language model for analysis and rating (Claude by default; any OpenAI-compatible
+            provider or a command-line tool can be configured), Ollama for embeddings, and SQLite for storage.
         </p>
         <p class="text-sm text-slate-400 leading-relaxed">
             The dashboard provides interactive visualizations of the standardization landscape,
             including category breakdowns, rating distributions, author networks,
             extracted ideas, and gap analysis — answering the question:
             <em class="text-slate-300">Where is the AI agent standards race heading, and what's missing?</em>
+        </p>
+        <p class="text-sm text-slate-400 leading-relaxed mt-4">
+            The project is open source (MIT). Code, methodology and the published data are on GitHub:
+            <a href="https://github.com/XORwell/ietf-draft-analyzer" class="text-blue-400 hover:text-blue-300 transition">github.com/XORwell/ietf-draft-analyzer</a>.
         </p>
     </div>
 
@@ -79,12 +84,12 @@
         <h3 class="text-sm font-semibold text-slate-300 mb-2">Analysis Pipeline</h3>
         <div class="text-sm text-slate-400 leading-relaxed space-y-2">
             <p><span class="text-slate-200 font-medium">1. Fetch</span> — Query Datatracker API for each keyword, deduplicate by draft name, download full text.</p>
-            <p><span class="text-slate-200 font-medium">2. Rate</span> — Claude rates each draft on 5 dimensions (novelty, maturity, overlap, momentum, relevance) from 1–5, with per-dimension explanations.</p>
-            <p><span class="text-slate-200 font-medium">3. Categorize</span> — Claude assigns one or more topic categories (e.g., "A2A protocols", "Agent identity/auth").</p>
-            <p><span class="text-slate-200 font-medium">4. Extract Ideas</span> — Claude extracts distinct technical ideas from each draft, with novelty scores.</p>
+            <p><span class="text-slate-200 font-medium">2. Rate</span> — the language model rates each draft on 5 dimensions (novelty, maturity, overlap, momentum, relevance) from 1–5, with per-dimension explanations.</p>
+            <p><span class="text-slate-200 font-medium">3. Categorize</span> — the language model assigns one or more topic categories (e.g., "A2A protocols", "Agent identity/auth").</p>
+            <p><span class="text-slate-200 font-medium">4. Extract Ideas</span> — the language model extracts distinct technical ideas from each draft, with novelty scores.</p>
             <p><span class="text-slate-200 font-medium">5. Embed</span> — Ollama generates vector embeddings for similarity analysis and clustering.</p>
             <p><span class="text-slate-200 font-medium">6. Author Network</span> — Author and affiliation data fetched from Datatracker to build collaboration graphs.</p>
-            <p><span class="text-slate-200 font-medium">7. Gap Analysis</span> — Claude identifies areas where no existing draft adequately addresses a need.</p>
+            <p><span class="text-slate-200 font-medium">7. Gap Analysis</span> — the language model identifies areas where no existing draft adequately addresses a need.</p>
         </div>
 
         <div class="mt-4 p-3 bg-slate-800/50 rounded-lg border border-slate-700/50">
@@ -101,7 +106,7 @@
     <div class="bg-slate-900 rounded-xl border border-slate-800 p-6 mb-6">
         <h2 class="text-lg font-semibold text-white mb-3">Scoring Methodology</h2>
         <div class="text-sm text-slate-400 leading-relaxed space-y-3">
-            <p>Each draft is rated by Claude AI on five dimensions, scored from 1 (lowest) to 5 (highest):</p>
+            <p>Each draft is rated by a language model on five dimensions, scored from 1 (lowest) to 5 (highest):</p>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead>
@@ -128,7 +133,7 @@
             </p>
             {% endif %}
             <p class="mt-2">
-                <span class="text-slate-200 font-medium">Composite score</span> = (novelty + maturity + (5 - overlap) + momentum + relevance) / 5.
+                <span class="text-slate-200 font-medium">Composite score</span> = 0.30 × novelty + 0.25 × relevance + 0.20 × maturity + 0.15 × momentum + 0.10 × (6 − overlap).
                 Overlap is inverted so lower overlap contributes positively.
             </p>
         </div>
@@ -137,7 +142,7 @@
     <div class="bg-slate-900 rounded-xl border border-slate-800 p-6">
         <h2 class="text-lg font-semibold text-white mb-3">Tech Stack</h2>
         <ul class="text-sm text-slate-400 space-y-2">
-            <li><span class="text-slate-200 font-medium">Analysis:</span> Claude (Sonnet for analysis, Haiku for bulk)</li>
+            <li><span class="text-slate-200 font-medium">Analysis:</span> configurable language model (Claude by default, OpenAI-compatible providers, or a CLI)</li>
             <li><span class="text-slate-200 font-medium">Embeddings:</span> Ollama (nomic-embed-text)</li>
             <li><span class="text-slate-200 font-medium">Storage:</span> SQLite with FTS5 full-text search</li>
             <li><span class="text-slate-200 font-medium">Dashboard:</span> Flask, Tailwind CSS, Plotly.js</li>

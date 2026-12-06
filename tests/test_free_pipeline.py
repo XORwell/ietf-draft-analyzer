@@ -78,7 +78,8 @@ def test_site_contains_public_data_but_no_ratings(seeded_db, tmp_path):
     seeded_db.conn.commit()
     out = tmp_path / "site"
 
-    meta = site.build_site(seeded_db.db_path, out, imprint_url="https://example.org/imprint")
+    meta = site.build_site(seeded_db.db_path, out, imprint_url="https://example.org/imprint",
+                           contact_email="contact@example.org")
 
     assert meta["drafts"] == 5
     for page, _label in site.PAGES:
@@ -89,6 +90,7 @@ def test_site_contains_public_data_but_no_ratings(seeded_db, tmp_path):
     for private in ("novelty", "maturity", "momentum", "Summary for draft"):
         assert private not in everything
     assert "https://example.org/imprint" in (out / "index.html").read_text()
+    assert 'href="mailto:contact@example.org"' in (out / "citations.html").read_text()
     # Nothing is loaded from another host.
     assert 'src="http' not in everything and "@import" not in everything
 

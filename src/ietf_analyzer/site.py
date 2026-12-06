@@ -1,4 +1,4 @@
-"""Static public site (for GitHub Pages): overview, draft list and three graph views.
+"""Static public site (for GitHub Pages): overview, drafts, topics, timeline, map, graphs.
 
 Everything shown comes from public Datatracker data plus the machine-assigned
 categories. Ratings, gaps, ideas and similarity scores are deliberately left
@@ -18,20 +18,25 @@ from pathlib import Path
 
 import networkx as nx
 
+from . import site_extra as extra
 from .orgs import normalize_org
 
-DATATRACKER_DOC = "https://datatracker.ietf.org/doc/{name}/"
-DATATRACKER_PERSON = "https://datatracker.ietf.org/person/{pid}"
 NOT_AN_ORG = {"", "independent", "individual", "none", "n/a", "unaffiliated"}
 MAX_GROUPS = 7  # colored groups per graph; the rest is drawn neutral
 
 PAGES = (
     ("index.html", "Overview"),
     ("drafts.html", "Drafts"),
-    ("authors.html", "Authors"),
+    ("topics.html", "Topics"),
+    ("timeline.html", "Timeline"),
+    ("map.html", "Map"),
+    ("people.html", "Authors"),
+    ("authors.html", "Co-authorship"),
     ("orgs.html", "Organizations"),
     ("citations.html", "Citations"),
 )
+# Reached through links, not listed in the navigation.
+DETAIL_PAGES = ("draft.html", "author.html")
 
 
 # ── data ─────────────────────────────────────────────────────────────────────
@@ -175,7 +180,7 @@ def author_graph(authorship: list[tuple[str, int, str, str]], min_drafts: int = 
     for pid in sorted(keep):
         graph.add_node(
             pid, label=name_of[pid], sub=main_org[pid], group=main_org[pid],
-            size=len(drafts_of[pid]), url=DATATRACKER_PERSON.format(pid=pid),
+            size=len(drafts_of[pid]), url=f"author.html?id={pid}",
         )
     for pids in by_draft.values():
         for a, b in combinations(sorted(pids & keep), 2):
@@ -227,7 +232,7 @@ def citation_graph(conn: sqlite3.Connection, drafts: list[dict]) -> dict:
         primary = d["categories"][0] if d["categories"] else ""
         graph.add_node(
             name, label=name, sub=d["title"], group=primary,
-            size=1 + cited[name], url=DATATRACKER_DOC.format(name=name),
+            size=1 + cited[name], url=f"draft.html?name={name}",
         )
     for a, b in sorted(pairs):
         graph.add_edge(a, b, weight=1)
@@ -281,7 +286,7 @@ def _page(active: str, title: str, body: str, meta: dict, footer_links: str, scr
 </main>
 <footer>
   <p>Data: IETF Datatracker, snapshot of {escape(meta["generated_at"])}.
-  Categories are assigned by a language model and can be wrong.{footer_links}</p>
+  Topics are assigned by machine and can be wrong.{footer_links}</p>
 </footer>
 {script}
 </body>
@@ -319,10 +324,23 @@ def _index_body(meta: dict) -> str:
                  "marked “by similarity” in the draft list.</p>")
     if uncategorized:
         note += f'<p class="note">{uncategorized} drafts have no topic yet.</p>'
+    groups = (f'<section>\n  <h2>Working groups</h2>\n  {_bars(meta["groups"], "mono")}\n</section>'
+              if meta["groups"] else "")
+    explore = "".join(
+        f'<a class="tile link" href="{href}"><span class="tile-label">{label}</span>'
+        f'<span>{text}</span></a>'
+        for href, label, text in (
+            ("map.html", "Map", "Drafts placed by how similar their text is"),
+            ("timeline.html", "Timeline", "Drafts per month, by topic"),
+            ("topics.html", "Topics", "Who works on what, and which topics meet"),
+            ("authors.html", "Co-authorship", "Who writes with whom"),
+        )
+    )
     return f"""<h1>AI and agent work at the IETF</h1>
 <p class="lead">Internet-Drafts on AI agents and related topics, collected from the
 IETF Datatracker by keyword search and a relevance filter.</p>
 <div class="tiles">{tiles}</div>
+<div class="tiles">{explore}</div>
 <section>
   <h2>Drafts by month of latest revision</h2>
   {_bars(meta["months"][-24:], "mono")}
@@ -332,15 +350,12 @@ IETF Datatracker by keyword search and a relevance filter.</p>
   {_bars(meta["categories"])}
   {note}
 </section>
-<section>
-  <h2>Working groups</h2>
-  {_bars(meta["groups"], "mono")}
-</section>"""
+{groups}"""
 
 
 _DRAFTS_BODY = """<h1>Drafts</h1>
 <div class="controls">
-  <input id="q" type="search" placeholder="Search name or title" aria-label="Search drafts">
+  <input id="q" type="search" placeholder="Search title, name, author or group" aria-label="Search drafts">
   <select id="cat" aria-label="Topic"><option value="">All topics</option></select>
   <span id="count" class="note"></span>
 </div>
@@ -358,6 +373,10 @@ _DRAFTS_SCRIPT = """<script>
   const count = document.getElementById('count');
   const cats = [...new Set(drafts.flatMap(d => d.categories))].sort();
   for (const c of cats) cat.add(new Option(c, c));
+  const params = new URLSearchParams(location.search);
+  q.value = params.get('q') || '';
+  if (cats.includes(params.get('cat'))) cat.value = params.get('cat');
+  for (const d of drafts) d.hay = [d.name, d.title, d.group, ...d.authors].join(' ').toLowerCase();
   let limit = 100;
   const cell = (tr, text, cls) => {
     const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; return td;
@@ -366,17 +385,20 @@ _DRAFTS_SCRIPT = """<script>
     const needle = q.value.trim().toLowerCase();
     const hits = drafts.filter(d =>
       (!cat.value || d.categories.includes(cat.value)) &&
-      (!needle || d.name.includes(needle) || d.title.toLowerCase().includes(needle)));
+      (!needle || d.hay.includes(needle)));
     rows.replaceChildren();
     for (const d of hits.slice(0, limit)) {
       const tr = rows.insertRow();
       const td = tr.insertCell();
       const a = document.createElement('a');
-      a.href = 'https://datatracker.ietf.org/doc/' + encodeURIComponent(d.name) + '/';
+      a.href = 'draft.html?name=' + encodeURIComponent(d.name);
       a.textContent = d.title;
       const name = document.createElement('div');
       name.className = 'mono note'; name.textContent = d.name;
-      td.append(a, name);
+      const by = document.createElement('div');
+      by.className = 'note';
+      by.textContent = d.authors.slice(0, 4).join(', ') + (d.authors.length > 4 ? ' and others' : '');
+      td.append(a, name, by);
       const topics = cell(tr, d.categories.join(', '));
       if (d.derived) {
         const mark = document.createElement('div');
@@ -410,7 +432,7 @@ def _graph_body(title: str, lead: str, list_title: str) -> str:
   <div id="tip" class="tip" hidden></div>
 </div>
 <ul id="legend" class="legend"></ul>
-<p class="note">Drag to move, scroll to zoom, hover for details, click to open the Datatracker page.</p>
+<p class="note">Drag to move, scroll to zoom, hover for details, click to open the page.</p>
 <section>
   <h2>{escape(list_title)}</h2>
   <ol id="top" class="top"></ol>
@@ -456,6 +478,9 @@ a { color: var(--accent); }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; }
 .tile-value { display: block; font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .tile-label { color: var(--muted); font-size: .875rem; }
+.tile.link { display: grid; gap: .2rem; color: var(--text); text-decoration: none; }
+.tile.link:hover { border-color: var(--accent); }
+.tile.link .tile-label { color: var(--accent); font-weight: 600; }
 .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
 .bars li { display: grid; grid-template-columns: minmax(6rem, 15rem) 1fr 3rem; gap: .75rem; align-items: center; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
@@ -490,7 +515,8 @@ GRAPH_JS = """\
 // Draws a precomputed network layout on a canvas: pan, zoom, hover, search, click.
 const PALETTE = ['#2f6fb5', '#d98a1f', '#2a9d78', '#c2609b', '#7a5cc0', '#c8553d', '#4aa3c7'];
 
-async function drawGraph(url) {
+async function drawGraph(url, options) {
+  const points = !!(options && options.points);  // scatter plot: small equal dots, no default labels
   const data = await (await fetch(url)).json();
   const canvas = document.getElementById('graph');
   const ctx = canvas.getContext('2d');
@@ -499,7 +525,7 @@ async function drawGraph(url) {
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const color = n => n.g >= 0 ? PALETTE[n.g % PALETTE.length] : css('--node-other');
   const maxSize = Math.max(1, ...nodes.map(n => n.size));
-  const radius = n => 3 + 9 * Math.sqrt(n.size / maxSize);
+  const radius = n => points ? 3.5 : 3 + 9 * Math.sqrt(n.size / maxSize);
 
   const neighbors = nodes.map(() => new Set());
   for (const [a, b] of edges) { neighbors[a].add(b); neighbors[b].add(a); }
@@ -524,17 +550,17 @@ async function drawGraph(url) {
       ctx.globalAlpha = active(i) ? 1 : 0.18;
       ctx.fillStyle = color(n);
       ctx.beginPath(); ctx.arc(sx(n), sy(n), radius(n), 0, 6.2832); ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = css('--panel'); ctx.stroke();
+      ctx.lineWidth = points ? 0.75 : 1.5; ctx.strokeStyle = css('--panel'); ctx.stroke();
     });
     // Labels: the largest nodes, plus whatever is hovered or matched.
     ctx.font = '12px system-ui, sans-serif'; ctx.textBaseline = 'middle';
     // Nodes are sorted by size, so the largest claim their label space first.
-    const labelled = Math.round(18 * view.k * view.k);
+    const labelled = points ? 0 : Math.round(18 * view.k * view.k);
     const taken = [];
     const order = hover >= 0 ? [hover, ...nodes.keys()] : [...nodes.keys()];
     for (const i of order) {
       const n = nodes[i];
-      const wanted = i === hover || (lit && lit.has(i)) || (matches && matches.size <= 25 && matches.has(i));
+      const wanted = i === hover || (lit && lit.has(i)) || (matches && matches.size <= (points ? 8 : 25) && matches.has(i));
       if (!wanted && (i >= labelled || hover >= 0 || matches)) continue;
       const x = sx(n) + radius(n) + 4, y = sy(n);
       const box = [x, y - 8, x + ctx.measureText(n.label).width, y + 8];
@@ -580,7 +606,7 @@ async function drawGraph(url) {
     const n = nodes[hit];
     const title = document.createElement('b'); title.textContent = n.label;
     const sub = document.createElement('span');
-    sub.textContent = [n.sub, neighbors[hit].size + ' links'].filter(Boolean).join(' · ');
+    sub.textContent = [n.sub, points ? '' : neighbors[hit].size + ' links'].filter(Boolean).join(' · ');
     tip.replaceChildren(title, sub);
     tip.hidden = false;
     tip.style.left = Math.min(px + 14, w - tip.offsetWidth - 6) + 'px';
@@ -592,7 +618,11 @@ async function drawGraph(url) {
     const box = canvas.getBoundingClientRect();
     const hit = moved ? -1 : nodeAt(e.clientX - box.left, e.clientY - box.top);
     drag = null;
-    if (hit >= 0 && nodes[hit].url) window.open(nodes[hit].url, '_blank', 'noopener');
+    if (hit >= 0 && nodes[hit].url) {
+      // Pages of this site open in place, other sites in a new tab.
+      if (/^https?:/.test(nodes[hit].url)) window.open(nodes[hit].url, '_blank', 'noopener');
+      else location.href = nodes[hit].url;
+    }
   });
   canvas.addEventListener('pointerleave', () => { if (hover >= 0) { hover = -1; draw(); } tip.hidden = true; });
   canvas.addEventListener('wheel', e => {
@@ -629,7 +659,8 @@ async function drawGraph(url) {
     sub.className = 'note'; sub.textContent = n.sub ? ' · ' + n.sub : '';
     li.append(name, sub); top.append(li);
   }
-  document.getElementById('stats').textContent = nodes.length + ' nodes, ' + edges.length + ' links';
+  document.getElementById('stats').textContent = points
+    ? nodes.length + ' drafts' : nodes.length + ' nodes, ' + edges.length + ' links';
 
   window.addEventListener('resize', resize);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
@@ -723,6 +754,8 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
             "graph-orgs.json": org_graph(authorship),
             "graph-citations.json": citation_graph(conn, drafts),
         }
+        details = extra.draft_details(conn, drafts, authorship)
+        area = extra.landscape(conn, drafts)
     finally:
         conn.close()
     meta = summary(drafts, authorship)
@@ -730,8 +763,19 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
     def dump(name: str, payload) -> None:
         (out / "data" / name).write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
+    writers: dict[str, list[str]] = defaultdict(list)
+    for draft, _pid, person, _org in authorship:
+        writers[draft].append(person)
+    for d in drafts:
+        d["authors"] = writers.get(d["name"], [])
+    (out / "data" / "draft").mkdir(exist_ok=True)
+    for name, detail in details.items():
+        extra.write_json(out / "data" / "draft" / f"{name}.json", detail)
+
     dump("summary.json", meta)
     dump("drafts.json", drafts)
+    dump("authors.json", extra.author_index(authorship))
+    dump("map.json", area)
     for name, graph in graphs.items():
         dump(name, graph)
 
@@ -752,8 +796,14 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
     pages = {
         "index.html": ("Overview", _index_body(meta), ""),
         "drafts.html": ("Drafts", _DRAFTS_BODY, _DRAFTS_SCRIPT),
+        "topics.html": ("Topics", extra.topics_body(extra.topic_stats(drafts, authorship)), ""),
+        "timeline.html": ("Timeline", extra.timeline_body(extra.timeline(drafts)), ""),
+        "map.html": ("Map", extra.MAP_BODY, extra.MAP_SCRIPT),
+        "people.html": ("Authors", extra.PEOPLE_BODY, extra.PEOPLE_SCRIPT),
+        "draft.html": ("Draft", extra.DRAFT_BODY, extra.DRAFT_SCRIPT),
+        "author.html": ("Author", extra.AUTHOR_BODY, extra.AUTHOR_SCRIPT),
         "authors.html": (
-            "Authors",
+            "Co-authorship",
             _graph_body(
                 "Co-authorship",
                 "Authors with at least two drafts in this collection, linked when they wrote a "
@@ -788,8 +838,9 @@ def build_site(db_path: str | Path, out_dir: str | Path, imprint_url: str = "",
     if own_imprint:
         body = _imprint_body(imprint_name.strip(), address, contact_email)
         (out / "imprint.html").write_text(_page("imprint.html", "Impressum", body, meta, links))
-    (out / "assets" / "style.css").write_text(STYLE)
+    (out / "assets" / "style.css").write_text(STYLE + extra.EXTRA_STYLE)
     (out / "assets" / "graph.js").write_text(GRAPH_JS)
     (out / ".nojekyll").write_text("")
     meta["graph_sizes"] = {k: (len(g["nodes"]), len(g["edges"])) for k, g in graphs.items()}
+    meta["map_points"] = len(area["nodes"])
     return meta

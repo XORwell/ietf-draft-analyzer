@@ -71,9 +71,11 @@ publishes the result three ways, without any secret:
 
 - the seed as an asset of the rolling release `data-latest` (`ietf data pull` reads it),
 - a Docker image on GHCR with that seed baked in,
-- a static site on GitHub Pages (`ietf site build`): overview, draft list and
-  graph views of co-authorship, organizations and citations between drafts.
-  It shows public Datatracker data and topics only, no ratings.
+- a static site on GitHub Pages (`ietf site build`): overview, searchable
+  draft and author lists with a page per draft and per author, topics,
+  timeline, a similarity map of the drafts, and graph views of co-authorship,
+  organizations and citations between drafts. It shows public Datatracker
+  data and topics only, no ratings.
 
 The database is not tracked in git. One-time setup: publish the first seed
 with `scripts/publish-seed.sh`, and set *Settings → Pages → Source* to

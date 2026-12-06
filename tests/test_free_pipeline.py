@@ -85,7 +85,8 @@ def test_site_contains_public_data_but_no_ratings(seeded_db, tmp_path):
     for page, _label in site.PAGES:
         assert (out / page).is_file()
     drafts = json.loads((out / "data" / "drafts.json").read_text())
-    assert set(drafts[0]) == {"name", "title", "date", "group", "pages", "categories", "derived"}
+    assert set(drafts[0]) == {"name", "title", "date", "group", "pages", "categories", "derived",
+                              "authors"}
     everything = "".join(p.read_text() for p in out.rglob("*") if p.is_file())
     for private in ("novelty", "maturity", "momentum", "Summary for draft"):
         assert private not in everything
@@ -242,3 +243,80 @@ def test_classifier_rejections_are_remembered_and_expire(tmp_db):
     tmp_db.conn.commit()
 
     assert tmp_db.classifier_rejects() == {"draft-off-topic"}
+
+
+def test_site_has_detail_pages_and_further_views(seeded_db, tmp_path):
+    seeded_db.conn.commit()
+    out = tmp_path / "site"
+
+    site.build_site(seeded_db.db_path, out)
+
+    for page in ("topics.html", "timeline.html", "map.html", "people.html", *site.DETAIL_PAGES):
+        assert (out / page).exists(), page
+    drafts = json.loads((out / "data" / "drafts.json").read_text())
+    detail = json.loads((out / "data" / "draft" / f"{drafts[0]['name']}.json").read_text())
+    assert {"abstract", "authors", "cites", "cited_by", "rfcs", "rev"} <= set(detail)
+    assert not {"full_text", "novelty", "summary"} & set(detail)
+    authors = json.loads((out / "data" / "authors.json").read_text())
+    assert authors and {"id", "name", "org", "drafts", "with"} == set(authors[0])
+    assert all(set(a["drafts"]) <= {d["name"] for d in drafts} for a in authors)
+    # Graph nodes lead to pages of this site, which link on to the Datatracker.
+    for graph in ("graph-authors.json", "graph-citations.json"):
+        nodes = json.loads((out / "data" / graph).read_text())["nodes"]
+        assert all(not n["url"].startswith("http") for n in nodes)
+    assert "<svg" in (out / "timeline.html").read_text()
+    assert 'class="matrix"' in (out / "topics.html").read_text()
+
+
+def test_map_needs_enough_embeddings_and_is_reproducible(seeded_db):
+    import numpy as np
+
+    from ietf_analyzer import site_extra
+
+    conn = seeded_db.conn
+    drafts = site._corpus(conn)
+    assert site_extra.landscape(conn, drafts)["nodes"] == []  # five drafts are too few
+
+    rng = np.random.default_rng(0)
+    many = []
+    for i in range(24):
+        name = f"draft-map-{i:02d}"
+        conn.execute("INSERT INTO drafts (name, rev, title, abstract, time, source) VALUES (?, '00', ?, '', "
+                     "'2025-01-01T00:00:00Z', 'ietf')", (name, f"Map {i}"))
+        conn.execute("INSERT OR REPLACE INTO embeddings (draft_name, model, vector) VALUES (?, 'test', ?)",
+                     (name, rng.normal(size=16).astype(np.float32).tobytes()))
+        many.append(name)
+    conn.commit()
+    drafts = site._corpus(conn)
+
+    first = site_extra.landscape(conn, drafts)
+    again = site_extra.landscape(conn, drafts)
+
+    assert first == again
+    placed = {n["url"].split("=")[1] for n in first["nodes"]}
+    assert set(many) <= placed
+    assert all(-1 <= n["x"] <= 1 and -1 <= n["y"] <= 1 for n in first["nodes"])
+
+
+def test_timeline_and_topic_statistics():
+    from ietf_analyzer import site_extra
+
+    drafts = [
+        {"name": "a", "date": "2025-01-10", "categories": ["X", "Y"], "derived": False, "group": ""},
+        {"name": "b", "date": "2025-01-20", "categories": ["X"], "derived": True, "group": "wimse"},
+        {"name": "c", "date": "2025-03-01", "categories": [], "derived": False, "group": ""},
+    ]
+    authorship = [("a", 1, "Ann", "Acme"), ("b", 1, "Ann", "Acme"), ("b", 2, "Bo", "")]
+
+    line = site_extra.timeline(drafts)
+    assert line["months"] == ["2025-01", "2025-03"]
+    assert line["series"] == ["X", "other"] and line["counts"] == [[2, 0], [0, 1]]
+
+    stats = site_extra.topic_stats(drafts, authorship)
+    assert stats["order"] == ["X", "Y"] and stats["pairs"] == {"X|Y": 1}
+    top = stats["topics"][0]
+    assert (top["drafts"], top["derived"], top["orgs"], top["groups"]) == (2, 1, [("Acme", 2)], [("wimse", 1)])
+
+    people = site_extra.author_index(authorship)
+    assert [(p["name"], p["drafts"], p["with"]) for p in people] == [
+        ("Ann", ["a", "b"], [[2, 1]]), ("Bo", ["b"], [[1, 1]])]

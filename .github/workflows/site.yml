@@ -1,0 +1,68 @@
+name: Publish site
+
+# Rebuilds the static site from the published seed (release "data-latest")
+# and deploys it to GitHub Pages. Takes about a minute and changes no data;
+# use it after a change to the site code or to the repository variables
+# (CONTACT_EMAIL, IMPRINT_NAME, IMPRINT_ADDRESS, IMPRINT_URL). The weekly
+# "Data update" workflow deploys the site as well.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Restore the published seed
+        run: |
+          gh release download data-latest -p drafts.db.gz -p drafts.db.gz.sha256 -D seed
+          (cd seed && sha256sum -c drafts.db.gz.sha256)
+          mkdir -p data
+          gunzip -c seed/drafts.db.gz > data/drafts.db
+          ietf data verify --min-drafts 1
+
+      - name: Build the static site
+        run: >
+          ietf site build _site
+          --repo-url "${{ github.server_url }}/${{ github.repository }}"
+          --imprint-url "${{ vars.IMPRINT_URL }}"
+          --contact-email "${{ vars.CONTACT_EMAIL }}"
+          --imprint-name "${{ vars.IMPRINT_NAME }}"
+          --imprint-address "${{ vars.IMPRINT_ADDRESS }}"
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

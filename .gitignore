@@ -37,3 +37,6 @@ _site/
 # SQLite write-ahead files
 data/*.db-wal
 data/*.db-shm
+
+# Local databases (the seed is published as a release asset, not in git)
+data/*.db

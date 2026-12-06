@@ -186,3 +186,13 @@ def test_config_validation_bad_db_path(tmp_path, monkeypatch):
     monkeypatch.setenv("IETF_ANALYZER_DB_PATH", "/nonexistent/dir/test.db")
     with pytest.raises(ValueError, match="db_path"):
         Config.load()
+
+
+def test_config_creates_missing_data_directory(tmp_path, monkeypatch):
+    """A fresh clone has no data directory; loading the config creates it."""
+    _patch_config_file(monkeypatch, tmp_path)
+    target = tmp_path / "fresh" / "data" / "drafts.db"
+    monkeypatch.setenv("IETF_ANALYZER_DB_PATH", str(target))
+    cfg = Config.load()
+    assert cfg.db_path == str(target)
+    assert target.parent.is_dir()

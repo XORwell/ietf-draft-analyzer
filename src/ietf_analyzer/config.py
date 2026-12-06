@@ -83,12 +83,15 @@ class Config:
                 f"ollama_url must be an HTTP(S) URL, got: '{cfg.ollama_url}'. "
                 "Check your config file or IETF_ANALYZER_OLLAMA_URL env var."
             )
+        # A fresh clone has no data directory yet; create it rather than refuse to start.
         db_parent = Path(cfg.db_path).parent
-        if not db_parent.exists():
+        try:
+            db_parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
             raise ValueError(
-                f"db_path parent directory does not exist: '{db_parent}'. "
+                f"db_path parent directory does not exist and cannot be created: '{db_parent}' ({e}). "
                 "Check your config file or IETF_ANALYZER_DB_PATH env var."
-            )
+            ) from e
 
     @classmethod
     def load(cls) -> Config:

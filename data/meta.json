@@ -1,16 +1,16 @@
 {
-  "authors": 1109,
-  "drafts": 1386,
+  "authors": 1126,
+  "drafts": 1418,
   "drafts_by_source": {
     "etsi": 12,
-    "ietf": 1094,
+    "ietf": 1126,
     "iso": 238,
     "itu": 20,
     "nist": 11,
     "w3c": 11
   },
-  "drafts_with_text": 1094,
-  "embeddings": 1386,
-  "generated_at": "2026-12-06T10:43:13Z",
-  "latest_draft_time": "20260120"
+  "drafts_with_text": 1126,
+  "embeddings": 1418,
+  "generated_at": "2026-12-07T05:29:51Z",
+  "latest_draft_time": "2026-12-07T04:54:22Z"
 }
